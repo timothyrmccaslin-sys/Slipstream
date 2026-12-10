@@ -304,6 +304,19 @@ fn norm(s: &str) -> String {
     o.trim_end().to_string()
 }
 
+/// Search words for a country picker: name, codes and aliases, normalised (lower case, letters and spaces).
+pub fn search_keys(a2: &str) -> String {
+    let mut k = vec![norm(name(a2).unwrap_or("")), a2.to_ascii_lowercase(), alpha3(a2).unwrap_or("").to_ascii_lowercase()];
+    k.extend(ALIASES.iter().filter(|(_, c)| *c == a2).map(|(a, _)| a.to_string()));
+    k.join("|")
+}
+
+/// Does the picker query match this country (empty query matches everything)?
+pub fn matches(a2: &str, query: &str) -> bool {
+    let q = norm(query);
+    q.is_empty() || search_keys(a2).contains(&q)
+}
+
 /// Is `a2` a known alpha-2 code (upper case)?
 pub fn is_code(a2: &str) -> bool {
     COUNTRIES.binary_search_by(|c| c.0.cmp(a2)).is_ok()
@@ -365,6 +378,17 @@ pub fn resolve(chat_choice: Option<&str>, profile: Option<&str>, random: &str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_search() {
+        assert!(matches("US", ""));
+        assert!(matches("US", "america"));
+        assert!(matches("US", "Unit"));
+        assert!(matches("GB", "england"));
+        assert!(matches("DE", "deu"));
+        assert!(matches("CI", "côte"));
+        assert!(!matches("FR", "germany"));
+    }
 
     #[test]
     fn table_is_sorted_and_complete() {

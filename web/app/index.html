@@ -45,13 +45,16 @@
         <section id="panel" class="panel" aria-label="Race control" hidden></section>
       </section>
 
+      <section id="view-dashboard" class="page" aria-label="Dashboard" hidden></section>
+      <section id="view-buy" class="page" aria-label="Buy" hidden></section>
       <section id="view-leaderboard" class="page" aria-label="Leaderboard" hidden></section>
-      <section id="view-car" class="page" aria-label="My car" hidden></section>
+      <section id="view-car" class="page" aria-label="My Car" hidden></section>
+      <section id="view-driver" class="page" aria-label="My Driver" hidden></section>
     </main>
 
     <aside id="drivers" class="drawer drawer-left" data-open="false" aria-label="Drivers">
       <div id="drivers-body" class="drawer-body">
-        <h2 class="drawer-title">Drivers</h2>
+        <div id="tower-head" class="tw-head"><h2 class="tw-title">Drivers</h2></div>
         <ol id="tower" class="tower" aria-label="Drivers"></ol>
       </div>
       <button id="drivers-toggle" class="drawer-tab" type="button" data-act="drivers:toggle" aria-controls="drivers-body" aria-expanded="false">
@@ -74,7 +77,7 @@
     <div id="card-body"></div>
   </dialog>
 
-  <footer class="foot"><p>Slipstream is an unofficial fan project, not affiliated with Formula 1, the FIA or any team.</p></footer>
+  <footer class="foot"><p>Slipstream is an unofficial fan project, not affiliated with Formula 1, the FIA or any team. Flags: <a href="https://github.com/lipis/flag-icons">flag-icons</a> (MIT).</p></footer>
   <script>
     // Drawer defaults before the app loads (no flash): remembered choice, else open on wide landscape screens.
     (() => {

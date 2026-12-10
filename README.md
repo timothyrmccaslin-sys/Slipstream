@@ -107,4 +107,6 @@ python3 -m http.server 8765 --directory docs
 
 ## Licence
 
+Country flags in `web/app/flags/` are from [flag-icons](https://github.com/lipis/flag-icons) (MIT, licence in `web/app/flags/LICENSE`).
+
 Application code is MIT (see `LICENSE`). OpenF1 data, TUM track geometry, OpenStreetMap data, terrain tiles and Formula 1 driver photographs keep their own licences, as noted above.

@@ -10,10 +10,13 @@ Live at **https://slipstream-api.timothymccaslin.workers.dev**
 | GET | `/health` | none | `{ ok, auth_configured, session_key }` |
 | GET | `/auth/twitch/start?return=<url>` | none | Starts Twitch sign-in (authorization-code flow). `return` must be on an allowed origin. |
 | GET | `/auth/twitch/callback` | none | Twitch redirects here. Sends the browser to `return#session=<token>`. |
-| GET | `/me` | bearer | `{ login, display_name, broadcaster, car }` |
-| GET / PUT | `/me/car` | bearer | Read or save your livery `{ livery: { primary, secondary, number, helmet_primary, helmet_secondary } }` |
-| GET | `/cars?logins=a,b,c` | none | Saved cars for up to 100 logins (used on `!join`). |
-| POST | `/results` | bearer, broadcaster only | Save one finished main race (idempotent by `race_id`). |
+| GET | `/me` | bearer | `{ login, display_name, broadcaster, car, purchased, country }` |
+| GET / PUT | `/me/car` | bearer | My Car: read or save colours and number `{ livery: { primary, secondary, number, … } }` (the saved helmet is kept). |
+| GET / PUT | `/me/driver` | bearer | My Driver: `{ helmet_primary, helmet_secondary, country }` (`country` = ISO 3166-1 alpha-2). |
+| GET | `/me/history?limit=50` | bearer | My races, newest first: date, track, channel, grid, finish, best lap, points, season. |
+| GET | `/me/records` | bearer | Personal records computed server-side (`slipstream-core::records`). |
+| GET | `/cars?logins=a,b,c` | none | Profiles for up to 100 logins (used on `!join`): livery and country. |
+| POST | `/results` | bearer, purchased | Save one finished main race run on **your own** channel (idempotent by `race_id`). |
 | GET | `/leaderboard?limit=50` | none | Points table: 25-18-15-12-10-8-6-4-2-1, then wins, podiums and best finish. |
 
 ## Sessions (why bearer tokens, not cookies)
@@ -33,8 +36,9 @@ Firefox block third-party cookies, so a session cookie set by the Worker would n
 
 ## Who can submit results
 
-Only a session whose Twitch login equals `BROADCASTER_LOGIN` (a plain var, `thir13n`) may `POST /results`.
-Everyone else gets 403. The Worker computes points itself from the positions (`slipstream-core::scoring`), stores
+Any signed-in driver whose login has `purchased = 1` in the `entitlements` table may `POST /results`, and only for a
+race on their own channel (`channel` in the report must equal their login). Everyone else gets 403. Entitlements are
+keyed by Twitch login so a row can exist before the first sign-in (`thir13n` is seeded by migration 0002). The Worker computes points itself from the positions (`slipstream-core::scoring`), stores
 only human drivers (bots are dropped, but they keep their finishing positions), and ignores a repeated `race_id`.
 
 ## Twitch app setup (needed for sign-in)
@@ -57,3 +61,15 @@ npx wrangler d1 migrations apply slipstream --local
 Production was deployed through the Cloudflare API (`scripts/worker_deploy_js.py` writes the upload script). It keeps
 existing secrets and creates `SESSION_KEY` inside Cloudflare only if it is missing, without ever printing it.
 `wrangler.toml` matches the deployed config, so `wrangler deploy` works too. Migrations live in `migrations/`.
+
+## Seasons and records
+
+A season is one UTC calendar month (`YYYY-MM`), set by `SEASON_MONTHS` in `slipstream-core/src/records.rs`. Each
+stored race carries its channel and season; each driver row its grid slot, finish, best lap, points and the country
+flown. `/me/records` aggregates races, wins, podiums, points, DNFs, best finish, best lap (overall and per track),
+most wins in one season and the current season's points.
+
+## Migrations
+
+`migrations/0001_init.sql` (users, cars, races, race_results) and `migrations/0002_v2_profiles.sql` (profile country
+with a random backfill, `entitlements`, race `channel`/`season`, result `grid`/`country`).

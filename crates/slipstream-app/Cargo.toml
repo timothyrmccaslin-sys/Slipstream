@@ -22,5 +22,5 @@ web-sys = { version = "0.3", features = [
   "KeyboardEvent", "MouseEvent", "Location", "History", "Storage", "WebSocket", "MessageEvent", "CloseEvent",
   "Request", "RequestInit", "RequestMode", "RequestCredentials", "Response", "Headers", "Performance", "DomRect", "HtmlDialogElement",
   "TextMetrics", "Path2d", "UrlSearchParams", "Url", "HtmlTemplateElement", "HtmlFormElement", "BinaryType", "ResizeObserver", "ResizeObserverEntry",
-  "DocumentFragment", "ScrollIntoViewOptions", "ScrollBehavior", "ScrollLogicalPosition", "MediaQueryList", "Crypto",
+  "DocumentFragment", "ScrollIntoViewOptions", "ScrollBehavior", "ScrollLogicalPosition", "MediaQueryList", "Crypto", "HtmlCollection",
 ] }

@@ -150,6 +150,9 @@ struct Shell {
     rng: Rng,
     shown_card: Option<String>,
     car_key: String,
+    /// Channel the chat socket is (being) joined to, and a generation that invalidates stale reconnects.
+    irc_channel: Option<String>,
+    irc_gen: u32,
 }
 
 type S = Rc<RefCell<Shell>>;
@@ -217,9 +220,11 @@ async fn boot() -> Result<(), JsValue> {
         rng: Rng::new(seed ^ 0x9e37_79b9),
         shown_card: None,
         car_key: String::new(),
+        irc_channel: None,
+        irc_gen: 0,
     }));
     wire_events(&shell)?;
-    connect_irc(&shell);
+    sync_irc(&shell);
     if let Some(b) = by_id("boot") {
         b.remove();
     }
@@ -252,13 +257,147 @@ fn set_html(sh: &mut Shell, id: &'static str, html: String) {
     }
     if let Some(el) = by_id(id) {
         // keep the scroll position of lists that scroll on their own (drivers drawer)
-        let keep = (id == "tower").then(|| el.scroll_top());
         el.set_inner_html(&html);
-        if let Some(t) = keep {
-            el.set_scroll_top(t);
-        }
     }
     sh.html.insert(id, html);
+}
+
+fn set_text(root: &Element, sel: &str, text: &str) {
+    if let Some(e) = root.query_selector(sel).ok().flatten() {
+        if e.text_content().as_deref() != Some(text) {
+            e.set_text_content(Some(text));
+        }
+    }
+}
+
+fn set_class(e: &Element, cls: &str) {
+    if e.get_attribute("class").as_deref() != Some(cls) {
+        let _ = e.set_attribute("class", cls);
+    }
+}
+
+fn set_class_at(root: &Element, sel: &str, cls: &str) {
+    if let Some(e) = root.query_selector(sel).ok().flatten() {
+        set_class(&e, cls);
+    }
+}
+
+/// Update the timing tower in place: existing rows keep their nodes (and flags) and only changed text or classes
+/// are touched; reorders move the existing nodes, sliding them with a transform-only animation.
+fn patch_tower(rows: &[view::TowerRow]) {
+    let Some(list) = by_id("tower") else { return };
+    let before = row_tops(&list);
+    let mut existing: HashMap<String, Element> = HashMap::new();
+    if let Ok(nodes) = list.query_selector_all("li[data-id]") {
+        for i in 0..nodes.length() {
+            if let Some(e) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                if let Some(id) = e.get_attribute("data-id") {
+                    existing.insert(id, e);
+                }
+            }
+        }
+    }
+    let scroll = list.scroll_top();
+    let mut order_changed = false;
+    for (k, r) in rows.iter().enumerate() {
+        let li = match existing.remove(&r.id) {
+            Some(li) if li.get_attribute("data-c").as_deref() == Some(r.country.as_str()) => {
+                if let Some(b) = li.first_element_child() {
+                    set_class(&b, &r.button_class());
+                    if b.get_attribute("title").as_deref() != Some(r.name.as_str()) {
+                        let _ = b.set_attribute("title", &r.name);
+                    }
+                    set_text(&b, ".pos", &r.pos.to_string());
+                    set_text(&b, ".code", &view::driver_code(&r.name));
+                    set_class_at(&b, ".int", &r.int_class());
+                    set_text(&b, ".int", &r.int);
+                    set_text(&b, ".gap", &r.gap);
+                    set_class_at(&b, ".ty", &r.tyre_class());
+                    set_text(&b, ".ty", r.tyre_text());
+                    set_class_at(&b, ".pb", r.pit_class());
+                }
+                li
+            }
+            other => {
+                let li = doc().create_element("li").expect("li");
+                let _ = li.set_attribute("data-id", &r.id);
+                let _ = li.set_attribute("data-c", &r.country);
+                li.set_inner_html(&r.inner_html());
+                if let Some(old) = other {
+                    let _ = list.replace_child(&li, &old);
+                }
+                li
+            }
+        };
+        // keep DOM order = race order, moving only nodes that are out of place
+        let at = list.children().item(k as u32);
+        if at.as_ref() != Some(&li) {
+            let _ = list.insert_before(&li, at.as_ref().map(|e| e.as_ref()));
+            order_changed = true;
+        }
+    }
+    for (_, gone) in existing {
+        gone.remove();
+    }
+    while list.children().length() as usize > rows.len() {
+        if let Some(last) = list.last_element_child() {
+            last.remove();
+        }
+    }
+    if list.scroll_top() != scroll {
+        list.set_scroll_top(scroll);
+    }
+    if order_changed && !before.is_empty() {
+        flip_rows(&list, &before);
+    }
+}
+
+/// Screen top of each tower row, by driver id.
+fn row_tops(list: &Element) -> HashMap<String, f64> {
+    let mut m = HashMap::new();
+    if let Ok(rows) = list.query_selector_all("li[data-id]") {
+        for i in 0..rows.length() {
+            if let Some(e) = rows.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                if let Some(id) = e.get_attribute("data-id") {
+                    m.insert(id, e.get_bounding_client_rect().top());
+                }
+            }
+        }
+    }
+    m
+}
+
+fn reduced_motion() -> bool {
+    win().match_media("(prefers-reduced-motion: reduce)").ok().flatten().is_some_and(|q| q.matches())
+}
+
+/// Reorders slide (transform only, so row boxes and layout never change); skipped for reduced motion.
+fn flip_rows(list: &Element, before: &HashMap<String, f64>) {
+    if reduced_motion() {
+        return;
+    }
+    let Ok(rows) = list.query_selector_all("li[data-id]") else { return };
+    let mut moved = vec![];
+    for i in 0..rows.length() {
+        let Some(e) = rows.item(i).and_then(|n| n.dyn_into::<HtmlElement>().ok()) else { continue };
+        let Some(old) = e.get_attribute("data-id").and_then(|id| before.get(&id).copied()) else { continue };
+        let dy = old - e.get_bounding_client_rect().top();
+        if dy.abs() > 0.5 && dy.abs() < 2000.0 {
+            let st = e.style();
+            let _ = st.set_property("transition", "none");
+            let _ = st.set_property("transform", &format!("translateY({dy:.1}px)"));
+            moved.push(e);
+        }
+    }
+    if moved.is_empty() {
+        return;
+    }
+    let _ = list.client_height(); // flush styles so the transition starts from the old place
+    for e in moved {
+        let st = e.style();
+        let _ = st.set_property("transition", "transform .35s cubic-bezier(.2,.7,.2,1)");
+        let _ = st.remove_property("transform");
+    }
 }
 
 fn show(id: &str, on: bool) {
@@ -270,6 +409,9 @@ fn show(id: &str, on: bool) {
 fn livery_for(app: &App, key: &str) -> Option<Livery> {
     if key == "draft" {
         return Some(app.car_draft.clone());
+    }
+    if key == "driver" {
+        return Some(crate::model::driver_livery(app));
     }
     if let Some(s) = &app.game.sim {
         if let Some(i) = s.car_index(key) {
@@ -304,13 +446,19 @@ fn update_dom(sh: &mut Shell) {
     show("view-race", v == View::Race);
     show("view-leaderboard", v == View::Leaderboard);
     show("view-car", v == View::Car);
+    show("view-driver", v == View::Driver);
+    show("view-dashboard", v == View::Dashboard);
+    show("view-buy", v == View::Buy);
     let nav = view::nav(&sh.app);
     set_html(sh, "nav", nav);
     if v == View::Race {
-        let (h, c, t, p) = (view::hud(&sh.app), view::commands(&sh.app), view::tower(&sh.app), view::panel(&sh.app));
+        let (h, c, p) = (view::hud(&sh.app), view::commands(&sh.app), view::panel(&sh.app));
         set_html(sh, "hud", h);
         set_html(sh, "cmds", c);
-        set_html(sh, "tower", t);
+        let th = view::tower_head(&sh.app);
+        set_html(sh, "tower-head", th);
+        let rows = view::tower_rows(&sh.app);
+        patch_tower(&rows);
         let empty = p.is_empty();
         set_html(sh, "panel", p);
         show("panel", !empty);
@@ -318,9 +466,39 @@ fn update_dom(sh: &mut Shell) {
     } else if v == View::Leaderboard {
         let lb = view::leaderboard(&sh.app);
         set_html(sh, "view-leaderboard", lb);
+    } else if v == View::Buy {
+        let b = view::buy_page(&sh.app);
+        set_html(sh, "view-buy", b);
+    } else if v == View::Dashboard {
+        let d = view::dashboard(&sh.app);
+        let changed = sh.html.get("view-dashboard") != Some(&d);
+        set_html(sh, "view-dashboard", d);
+        if changed {
+            if let Some(el) = by_id("view-dashboard") {
+                draw_previews(&sh.app, &el);
+            }
+        }
+    } else if v == View::Driver {
+        let a = &sh.app;
+        let key = format!("drv|{}|{}|{:?}|{:?}|{:?}", a.driver_form_rev, a.driver_status, a.auth_notice, a.auth_configured, a.session.as_ref().map(|s| &s.login));
+        if key != sh.car_key {
+            sh.car_key = key;
+            let html = view::driver_page(&sh.app);
+            if let Some(el) = by_id("view-driver") {
+                let list_top = el.query_selector(".clist").ok().flatten().map(|l| l.scroll_top());
+                el.set_inner_html(&html);
+                if let (Some(t), Some(l)) = (list_top, el.query_selector(".clist").ok().flatten()) {
+                    l.set_scroll_top(t);
+                }
+                filter_countries(&sh.app.country_q.clone());
+            }
+        }
+        if let Some(el) = by_id("view-driver") {
+            draw_previews(&sh.app, &el);
+        }
     } else {
         let a = &sh.app;
-        let key = format!("{}|{}|{:?}|{:?}|{:?}", a.car_form_rev, a.car_status, a.auth_notice, a.auth_configured, a.session.as_ref().map(|s| &s.login));
+        let key = format!("car|{}|{}|{:?}|{:?}|{:?}", a.car_form_rev, a.car_status, a.auth_notice, a.auth_configured, a.session.as_ref().map(|s| &s.login));
         if key != sh.car_key {
             sh.car_key = key;
             let html = view::car_page(&sh.app);
@@ -356,8 +534,9 @@ fn update_dom(sh: &mut Shell) {
     }
     set_drawer("chat", "chat-toggle", "chat-body", sh.app.unread.open);
     set_drawer("drivers", "drivers-toggle", "drivers-body", sh.app.drivers_open);
-    // the drivers drawer only makes sense on the race view
+    // the drivers and chat drawers only make sense on the race view
     show("drivers", v == View::Race);
+    show("chat", v == View::Race);
     let st = sh.app.chat_status.clone();
     if let Some(s) = by_id("chat-status") {
         if s.text_content().unwrap_or_default() != st {
@@ -391,12 +570,26 @@ fn update_dom(sh: &mut Shell) {
             let path = win().location().pathname().unwrap_or_default();
             let _ = win().history().map(|h| h.replace_state_with_url(&JsValue::NULL, "", Some(&format!("{path}{q}"))));
         }
-        let title = match sh.app.view {
-            View::Race => "Slipstream",
-            View::Leaderboard => "Leaderboard · Slipstream",
-            View::Car => "My car · Slipstream",
-        };
-        doc().set_title(title);
+        doc().set_title(sh.app.view.title());
+    }
+}
+
+/// Country picker search: show only matching rows (no re-render, so the search box keeps focus).
+fn filter_countries(q: &str) {
+    let Some(list) = by_id("clist") else { return };
+    let Ok(rows) = list.query_selector_all("li[data-c]") else { return };
+    let mut any = false;
+    for i in 0..rows.length() {
+        let Some(e) = rows.item(i).and_then(|n| n.dyn_into::<HtmlElement>().ok()) else { continue };
+        let c = e.get_attribute("data-c").unwrap_or_default();
+        let on = slipstream_core::country::matches(&c, q);
+        any |= on;
+        if e.hidden() == on {
+            e.set_hidden(!on);
+        }
+    }
+    if let Some(n) = doc().query_selector(".cnone").ok().flatten().and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+        n.set_hidden(any);
     }
 }
 
@@ -495,6 +688,7 @@ fn frame(shell: &S, t: f64) {
             layout_vars();
         }
     }
+    sync_irc(shell);
     run_requests(shell);
 }
 
@@ -591,8 +785,14 @@ fn wire_events(shell: &S) -> Result<(), JsValue> {
         let Some(f) = t.get_attribute("data-field") else { return };
         let mut sh = s.borrow_mut();
         sh.app.input(&f, &t.value());
-        if let Some(el) = by_id("view-car") {
-            draw_previews(&sh.app, &el);
+        if f == "country_q" {
+            filter_countries(&t.value());
+            return;
+        }
+        for id in ["view-car", "view-driver"] {
+            if let Some(el) = by_id(id) {
+                draw_previews(&sh.app, &el);
+            }
         }
     });
     d.add_event_listener_with_callback("input", input.as_ref().unchecked_ref())?;
@@ -627,9 +827,35 @@ fn wire_events(shell: &S) -> Result<(), JsValue> {
 
 // ---- Twitch chat (anonymous, read-only) ---------------------------------------------------------------------
 
+/// Join the chat the app wants (once known), switching sockets when it changes (e.g. sign-in → own channel).
+fn sync_irc(shell: &S) {
+    let (want, have) = {
+        let sh = shell.borrow();
+        (sh.app.desired_channel(), sh.irc_channel.clone())
+    };
+    let Some(want) = want else { return };
+    if have.as_deref() == Some(want.as_str()) {
+        return;
+    }
+    {
+        let mut sh = shell.borrow_mut();
+        sh.irc_gen += 1;
+        sh.irc_attempt = 0;
+        sh.irc_channel = Some(want);
+        if let Some(old) = sh.ws.take() {
+            old.set_onclose(None);
+            old.set_onmessage(None);
+            old.set_onopen(None);
+            let _ = old.close();
+        }
+    }
+    connect_irc(shell);
+}
+
 fn connect_irc(shell: &S) {
+    let gen = shell.borrow().irc_gen;
     let Ok(ws) = WebSocket::new(IRC_URL) else {
-        schedule_reconnect(shell);
+        schedule_reconnect(shell, gen);
         return;
     };
     let channel = shell.borrow().app.channel();
@@ -675,15 +901,18 @@ fn connect_irc(shell: &S) {
     onmsg.forget();
     let s = shell.clone();
     let onclose = Closure::<dyn FnMut()>::new(move || {
+        if s.borrow().irc_gen != gen {
+            return;
+        }
         s.borrow_mut().app.chat_status = "Chat disconnected. Reconnecting…".into();
-        schedule_reconnect(&s);
+        schedule_reconnect(&s, gen);
     });
     ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
     onclose.forget();
     shell.borrow_mut().ws = Some(ws);
 }
 
-fn schedule_reconnect(shell: &S) {
+fn schedule_reconnect(shell: &S, gen: u32) {
     let ms = {
         let mut sh = shell.borrow_mut();
         sh.irc_attempt += 1;
@@ -691,6 +920,10 @@ fn schedule_reconnect(shell: &S) {
         backoff_ms(a, &mut sh.rng)
     };
     let s = shell.clone();
-    let cb = Closure::once_into_js(move || connect_irc(&s));
+    let cb = Closure::once_into_js(move || {
+        if s.borrow().irc_gen == gen {
+            connect_irc(&s)
+        }
+    });
     let _ = win().set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), ms as i32);
 }

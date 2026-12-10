@@ -2,7 +2,7 @@
 
 use crate::platform::{HttpCall, Storage};
 use serde::Deserialize;
-use slipstream_core::api::{CarRecord, CarsResponse, Leaderboard, Me};
+use slipstream_core::api::{CarRecord, CarsResponse, DriverRecord, History, Leaderboard, Me, Records};
 use slipstream_core::chat::{clean_text, name_color, readable_on_dark, ChatMessage, Unread};
 use slipstream_core::game::{Game, Out, Settings, TrackMeta};
 use slipstream_core::livery::Livery;
@@ -23,27 +23,51 @@ pub fn default_drawers_open(width: f64, height: f64) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
+    /// Signed-in home: car + driver cards, race history, personal records.
+    Dashboard,
     Race,
+    /// Shown instead of Race to signed-in drivers who haven't purchased.
+    Buy,
     Leaderboard,
     Car,
+    Driver,
 }
 
 impl View {
     pub fn from_param(s: &str) -> View {
         match s {
+            "dashboard" | "home" => View::Dashboard,
+            "buy" => View::Buy,
             "leaderboard" | "board" => View::Leaderboard,
             "car" | "mycar" => View::Car,
+            "driver" | "mydriver" => View::Driver,
             _ => View::Race,
         }
     }
     pub fn param(self) -> &'static str {
         match self {
+            View::Dashboard => "dashboard",
             View::Race => "race",
+            View::Buy => "buy",
             View::Leaderboard => "leaderboard",
             View::Car => "car",
+            View::Driver => "driver",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            View::Dashboard => "Dashboard · Slipstream",
+            View::Race => "Slipstream",
+            View::Buy => "Buy · Slipstream",
+            View::Leaderboard => "Leaderboard · Slipstream",
+            View::Car => "My Car · Slipstream",
+            View::Driver => "My Driver · Slipstream",
         }
     }
 }
+
+/// The exact Buy page text.
+pub const BUY_TEXT: &str = "In Early Development - Check Back Soon";
 
 /// Network requests the app wants made.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +77,9 @@ pub enum Req {
     Cars(Vec<String>),
     Leaderboard,
     PutCar(Livery),
+    PutDriver(DriverRecord),
+    History,
+    Records,
     PostResults(String, Box<slipstream_core::api::RaceReport>),
 }
 
@@ -62,6 +89,10 @@ pub struct Session {
     pub login: String,
     pub name: String,
     pub broadcaster: bool,
+    /// Has purchased: Race runs on their own channel. Known once `/me` answers.
+    pub purchased: bool,
+    /// `/me` has answered (or failed), so the chat channel can be chosen.
+    pub me_loaded: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -174,7 +205,22 @@ pub struct App {
     /// Bumped when the car form must be redrawn from `car_draft` (not on every keystroke).
     pub car_form_rev: u32,
     pub post_status: String,
+    /// My Driver form: helmet colours + country.
+    pub driver_draft: DriverRecord,
+    pub driver_saved: Option<DriverRecord>,
+    pub driver_status: String,
+    pub driver_form_rev: u32,
+    /// Country picker search text.
+    pub country_q: String,
+    pub history: Option<History>,
+    pub records: Option<Records>,
+    pub dash_error: Option<String>,
+    /// The URL asked for a view (`?view=`), so don't jump to the dashboard on sign-in.
+    view_explicit: bool,
+    /// `?channel=` was given: keep it even for purchased sessions (testing).
+    channel_override: bool,
     cars: HashMap<String, Livery>,
+    countries: HashMap<String, String>,
     want_cars: Vec<String>,
     pending: Vec<Req>,
     /// Set when the view or the address should change (shell updates history).
@@ -223,7 +269,18 @@ impl App {
             selected: None,
             car_form_rev: 0,
             post_status: String::new(),
+            driver_draft: driver_of(&Livery::default_for("you"), ""),
+            driver_saved: None,
+            driver_status: String::new(),
+            driver_form_rev: 0,
+            country_q: String::new(),
+            history: None,
+            records: None,
+            dash_error: None,
+            view_explicit: opts.view.is_some(),
+            channel_override: opts.channel.is_some(),
             cars: HashMap::new(),
+            countries: HashMap::new(),
             want_cars: vec![],
             pending: vec![Req::Health],
             url_dirty: false,
@@ -239,7 +296,33 @@ impl App {
     }
 
     pub fn channel(&self) -> String {
-        self.game.house_id()
+        self.game.channel_login()
+    }
+
+    /// The Twitch chat to listen to, once it is known: signed-in sessions wait for `/me` (a purchased driver races
+    /// on their own channel).
+    pub fn desired_channel(&self) -> Option<String> {
+        match &self.session {
+            Some(s) if !s.me_loaded => None,
+            _ => Some(self.channel()),
+        }
+    }
+
+    pub fn purchased(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.purchased)
+    }
+
+    /// Signed in but not purchased: Race is replaced by Buy.
+    pub fn gated(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| !s.purchased)
+    }
+
+    fn set_channel(&mut self, login: &str) {
+        if let Some(c) = slipstream_core::chat::normalize_channel(login) {
+            if c != self.game.settings.channel {
+                self.game.settings.channel = c;
+            }
+        }
     }
 
     pub fn track_geom(&self) -> Option<&TrackGeom> {
@@ -281,11 +364,22 @@ impl App {
         if let Some(tok) = store.get(SESSION_KEY) {
             if let Some((login, name, exp)) = peek_token(&tok) {
                 let _ = exp;
-                self.session = Some(Session { token: tok, login, name, broadcaster: false });
+                self.session = Some(Session { token: tok, login, name, broadcaster: false, purchased: false, me_loaded: false });
                 self.pending.push(Req::Me);
+                if !self.view_explicit {
+                    self.view = View::Dashboard;
+                    self.url_dirty = true;
+                }
+                if self.view == View::Dashboard {
+                    self.pending.push(Req::History);
+                    self.pending.push(Req::Records);
+                }
             } else {
                 store.remove(SESSION_KEY);
             }
+        }
+        if self.session.is_none() && matches!(self.view, View::Dashboard | View::Buy) {
+            self.view = View::Race;
         }
         consumed
     }
@@ -308,10 +402,22 @@ impl App {
 
     pub fn sign_out(&mut self, store: &dyn Storage) {
         store.remove(SESSION_KEY);
+        let was_purchased = self.purchased();
         self.session = None;
         self.car_saved = None;
+        self.driver_saved = None;
+        self.history = None;
+        self.records = None;
         self.car_status = "Signed out.".into();
         self.car_form_rev += 1;
+        self.driver_form_rev += 1;
+        if was_purchased && !self.channel_override {
+            self.set_channel(slipstream_core::chat::DEFAULT_CHANNEL);
+        }
+        if matches!(self.view, View::Dashboard | View::Buy) {
+            self.view = View::Race;
+            self.url_dirty = true;
+        }
     }
 
     pub fn sign_in_url(&self, return_url: &str) -> String {
@@ -341,6 +447,9 @@ impl App {
             Req::Cars(l) => ("GET", format!("/cars?logins={}", l.join(",")), None, None),
             Req::Leaderboard => ("GET", "/leaderboard?limit=100".into(), None, None),
             Req::PutCar(l) => ("PUT", "/me/car".into(), Some(serde_json::json!({ "livery": l }).to_string()), tok),
+            Req::PutDriver(d) => ("PUT", "/me/driver".into(), Some(serde_json::to_string(d).unwrap()), tok),
+            Req::History => ("GET", "/me/history?limit=50".into(), None, tok),
+            Req::Records => ("GET", "/me/records".into(), None, tok),
             Req::PostResults(_, rep) => ("POST", "/results".into(), Some(serde_json::to_string(rep).unwrap()), tok),
         };
         HttpCall { method, url: format!("{}{}", self.api, path), body, bearer }
@@ -369,11 +478,27 @@ impl App {
                         s.login = me.login.clone();
                         s.name = me.display_name.clone();
                         s.broadcaster = me.broadcaster;
+                        s.purchased = me.purchased;
+                        s.me_loaded = true;
                     }
                     let car = me.car.clone().unwrap_or_else(|| Livery::default_for(&me.login));
+                    let drv = driver_of(&car, &me.country);
                     self.car_saved = me.car;
                     self.car_draft = car;
                     self.car_form_rev += 1;
+                    self.driver_saved = Some(drv.clone());
+                    self.driver_draft = drv;
+                    self.driver_form_rev += 1;
+                    if me.purchased && !self.channel_override {
+                        self.set_channel(&me.login);
+                    }
+                    if !me.purchased && self.view == View::Race {
+                        self.view = View::Buy;
+                        self.url_dirty = true;
+                    }
+                } else if let Some(s) = self.session.as_mut() {
+                    // Server unreachable: fall back to the public channel rather than wait forever.
+                    s.me_loaded = true;
                 }
             }
             Req::Cars(_) => {
@@ -407,6 +532,40 @@ impl App {
                     self.car_status = format!("Couldn't save: {}", api_msg());
                 }
             }
+            Req::PutDriver(_) => {
+                if let (true, Ok(d)) = (ok, serde_json::from_str::<DriverRecord>(body)) {
+                    self.driver_saved = Some(d.clone());
+                    self.driver_status = "Saved. This is you on the grid next time you !join.".into();
+                    self.car_draft.helmet_primary = d.helmet_primary.clone();
+                    self.car_draft.helmet_secondary = d.helmet_secondary.clone();
+                    if let Some(c) = self.car_saved.as_mut() {
+                        c.helmet_primary = d.helmet_primary.clone();
+                        c.helmet_secondary = d.helmet_secondary.clone();
+                    }
+                    if let Some(login) = self.session.as_ref().map(|s| s.login.clone()) {
+                        let mut liv = self.livery_of(&login);
+                        liv.helmet_primary = d.helmet_primary.clone();
+                        liv.helmet_secondary = d.helmet_secondary.clone();
+                        self.apply_car(CarRecord { login: login.clone(), display_name: login, livery: liv, country: d.country.clone() });
+                    }
+                } else {
+                    if status == 401 {
+                        self.sign_out(store);
+                    }
+                    self.driver_status = format!("Couldn't save: {}", api_msg());
+                }
+            }
+            Req::History => match (ok, serde_json::from_str::<History>(body)) {
+                (true, Ok(h)) => {
+                    self.history = Some(h);
+                    self.dash_error = None;
+                }
+                _ => self.dash_error = Some(api_msg()),
+            },
+            Req::Records => match (ok, serde_json::from_str::<Records>(body)) {
+                (true, Ok(r)) => self.records = Some(r),
+                _ => self.dash_error = Some(api_msg()),
+            },
             Req::PostResults(..) => {
                 if ok {
                     self.post_status = "Results saved to the leaderboard.".into();
@@ -423,9 +582,18 @@ impl App {
         self.cars.get(login).cloned().unwrap_or_else(|| Livery::default_for(login))
     }
 
+    /// Profile country we know for a login (empty if none).
+    pub fn country_of(&self, login: &str) -> String {
+        self.countries.get(login).cloned().unwrap_or_default()
+    }
+
     fn apply_car(&mut self, c: CarRecord) {
         self.cars.insert(c.login.clone(), c.livery.clone());
-        self.game.apply_livery(&c.login, c.livery);
+        let country = Some(c.country.clone()).filter(|x| slipstream_core::country::is_code(x));
+        if let Some(x) = &country {
+            self.countries.insert(c.login.clone(), x.clone());
+        }
+        self.game.apply_profile(&c.login, c.livery, country.as_deref());
     }
 
     // ---- game ------------------------------------------------------------------------------------------------
@@ -436,7 +604,8 @@ impl App {
                 Out::FetchCars(logins) => {
                     for l in logins {
                         if let Some(liv) = self.cars.get(&l).cloned() {
-                            self.game.apply_livery(&l, liv);
+                            let country = self.countries.get(&l).cloned();
+                            self.game.apply_profile(&l, liv, country.as_deref());
                         } else if !self.want_cars.contains(&l) {
                             self.want_cars.push(l);
                         }
@@ -444,13 +613,14 @@ impl App {
                 }
                 Out::RaceFinished(rep) => {
                     let humans = rep.entries.iter().filter(|e| !e.bot).count();
-                    match &self.session {
-                        Some(s) if s.broadcaster && humans > 0 => {
+                    let own = self.session.as_ref().is_some_and(|s| s.purchased && s.login == self.game.channel_login());
+                    match own {
+                        true if humans > 0 => {
                             self.post_status = "Saving results…".into();
                             self.pending.push(Req::PostResults(rep.race_id.clone(), Box::new(rep)));
                         }
-                        Some(s) if s.broadcaster => self.post_status = "Bots-only race: nothing to save.".into(),
-                        _ => self.post_status = format!("Results are saved when {} is signed in.", self.game.house_id().to_uppercase()),
+                        true => self.post_status = "Bots-only race: nothing to save.".into(),
+                        false => self.post_status = "Results are saved when the channel owner is signed in.".into(),
                     }
                 }
                 Out::TrackChanged(_) => {}
@@ -476,11 +646,21 @@ impl App {
     }
 
     pub fn set_view(&mut self, v: View) {
+        let v = match v {
+            View::Race if self.gated() => View::Buy,
+            View::Buy if !self.gated() => View::Race,
+            View::Dashboard if self.session.is_none() => View::Race,
+            v => v,
+        };
         if v == View::Leaderboard {
             self.pending.push(Req::Leaderboard);
         }
-        if v == View::Car && self.session.is_some() {
+        if matches!(v, View::Car | View::Driver | View::Dashboard) && self.session.is_some() {
             self.pending.push(Req::Me);
+        }
+        if v == View::Dashboard {
+            self.pending.push(Req::History);
+            self.pending.push(Req::Records);
         }
         self.view = v;
         self.url_dirty = true;
@@ -493,6 +673,9 @@ impl App {
             "nav:race" => self.set_view(View::Race),
             "nav:leaderboard" => self.set_view(View::Leaderboard),
             "nav:car" => self.set_view(View::Car),
+            "nav:driver" => self.set_view(View::Driver),
+            "nav:dashboard" => self.set_view(View::Dashboard),
+            "nav:buy" => self.set_view(View::Buy),
             "lobby:countdown" => g.start_countdown(),
             "lobby:cancel" => g.cancel_countdown(),
             "lobby:start" => {
@@ -506,10 +689,6 @@ impl App {
             }
             "cd:-" => g.set_countdown(-1),
             "cd:+" => g.set_countdown(1),
-            "tog:house" => {
-                let v = !g.settings.house_on;
-                g.set_house(v)
-            }
             "tog:fill" => {
                 let v = !g.settings.fill_on;
                 g.set_fill(v)
@@ -552,6 +731,20 @@ impl App {
                 self.car_status.clear();
                 self.car_form_rev += 1;
             }
+            "drv:save" => match self.driver_draft.clone().validate() {
+                Ok(d) if self.session.is_some() => {
+                    self.driver_status = "Saving…".into();
+                    self.pending.push(Req::PutDriver(d));
+                }
+                Ok(_) => self.driver_status = "Sign in with Twitch to save your driver.".into(),
+                Err(e) => self.driver_status = e,
+            },
+            "drv:reset" => {
+                let login = self.session.as_ref().map_or("you".to_string(), |s| s.login.clone());
+                self.driver_draft = self.driver_saved.clone().unwrap_or_else(|| driver_of(&Livery::default_for(&login), ""));
+                self.driver_status.clear();
+                self.driver_form_rev += 1;
+            }
             "signin" => {
                 if self.auth_configured == Some(false) {
                     self.auth_notice = Some("Twitch sign-in isn't switched on yet. Everything else works; saved cars arrive once it is.".into());
@@ -564,6 +757,11 @@ impl App {
             _ => {
                 if let Some(id) = a.strip_prefix("card:") {
                     self.selected = Some(id.to_string());
+                } else if let Some(c) = a.strip_prefix("country:") {
+                    if slipstream_core::country::is_code(c) {
+                        self.driver_draft.country = c.to_string();
+                        self.driver_form_rev += 1;
+                    }
                 }
             }
         }
@@ -578,8 +776,9 @@ impl App {
         match field {
             "primary" => d.primary = v,
             "secondary" => d.secondary = v,
-            "helmet_primary" => d.helmet_primary = v,
-            "helmet_secondary" => d.helmet_secondary = v,
+            "helmet_primary" => self.driver_draft.helmet_primary = v,
+            "helmet_secondary" => self.driver_draft.helmet_secondary = v,
+            "country_q" => self.country_q = value.to_string(),
             "number" => {
                 if let Ok(n) = v.parse::<u8>() {
                     d.number = n.clamp(1, 99);
@@ -588,6 +787,16 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// The driver half of a profile from a livery and a country (random-free: empty country falls back in the view).
+pub fn driver_of(l: &Livery, country: &str) -> DriverRecord {
+    DriverRecord { helmet_primary: l.helmet_primary.clone(), helmet_secondary: l.helmet_secondary.clone(), country: country.to_ascii_uppercase() }
+}
+
+/// The car-draft livery wearing the driver-draft helmet (My Driver preview).
+pub fn driver_livery(app: &App) -> Livery {
+    Livery { helmet_primary: app.driver_draft.helmet_primary.clone(), helmet_secondary: app.driver_draft.helmet_secondary.clone(), ..app.car_draft.clone() }
 }
 
 /// Read login/name/exp from a session token without verifying it (display only; the server verifies).

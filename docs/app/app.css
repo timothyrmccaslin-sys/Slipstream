@@ -63,7 +63,7 @@
     -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   }
   .brand img { height: 26px; width: auto; }
-  .nav { display: flex; align-items: center; gap: .25rem; margin-inline-start: auto; flex-wrap: nowrap; }
+  .nav { display: flex; align-items: center; gap: .25rem; margin-inline-start: auto; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .brand { flex: none; }
   .nav > button {
     white-space: nowrap;
@@ -72,6 +72,7 @@
   .nav > button:hover { color: var(--white); background: var(--bg-3); }
   .nav > button[aria-current="page"] { color: var(--white); box-shadow: inset 0 -2px 0 var(--cyan); border-radius: 8px 8px 0 0; }
   .nav .who { color: var(--cyan); font-weight: 700; padding-inline: .5rem; }
+  .nav .l-short { display: none; }
 
   .shell { position: absolute; inset: 0; }
   .main { position: absolute; inset: 0; }
@@ -95,9 +96,12 @@
 
   @media (width < 520px) {
     .top { gap: .4rem; flex-wrap: nowrap; padding-inline: max(.6rem, env(safe-area-inset-left)) max(.6rem, env(safe-area-inset-right)); }
-    .brand img { height: 22px; }
     .nav { gap: 0; }
     .nav > button { padding: .4rem .4rem; font-size: .88rem; }
+    .nav .who { display: none; }
+    .nav .l-long { display: none; }
+    .nav .l-short { display: inline; }
+    .brand img { height: 19px; }
   }
 }
 
@@ -230,6 +234,66 @@
   .bc-head .helmet { width: 110px; height: 110px; }
   .bc-num { color: var(--s); font: 800 1.6rem/1 var(--font); }
   .bc-head h2 { font-size: 1.5rem; word-break: break-word; }
+  .bc-ctry { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-weight: 700; }
+  .bc-ctry .flag { width: 1.5rem; height: auto; border-radius: 2px; }
+
+  /* my driver */
+  .forms { display: grid; gap: 1rem; min-width: 0; }
+  .helmet.big { width: 200px; height: 200px; }
+  .drv-flag { display: flex; align-items: center; gap: .5rem; font-size: 1.05rem; }
+  .flag.lg { width: 2.4rem; height: auto; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / .4); }
+  .flag.none { display: inline-block; width: 1.35rem; aspect-ratio: 4 / 3; }
+  .field.search input {
+    flex: 1; min-width: 0; background: var(--bg-3); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem;
+  }
+  .clist {
+    max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; background: var(--bg);
+  }
+  .clist button {
+    width: 100%; display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: center; gap: .55rem;
+    background: none; border: 1px solid transparent; border-radius: 6px; padding: .35rem .5rem; cursor: pointer; text-align: start;
+  }
+  .clist button:hover { background: var(--bg-3); }
+  .clist button[aria-pressed="true"] { border-color: var(--cyan); background: rgb(14 211 243 / .12); }
+  .clist .flag { width: 1.6rem; height: auto; border-radius: 2px; }
+  .clist small { color: var(--muted); font-weight: 700; letter-spacing: .04em; }
+
+  /* buy */
+  .buy { min-height: 50dvh; display: grid; place-items: center; text-align: center; }
+  .buy h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); max-width: 24ch; text-wrap: balance; }
+  .buy .nw { white-space: nowrap; }
+  .page > .lede, .page > .notice, .page > .muted { max-width: min(64rem, 100%); }
+
+  /* dashboard */
+  .page > section.dash-sec, .page > .dash-cards { margin-block-start: 1.2rem; }
+  .dash-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+  .dcard {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 1rem; align-items: center;
+    text-align: start; cursor: pointer; padding: 1rem; min-height: 11rem;
+    background: radial-gradient(circle at 20% 30%, #142033, var(--bg-2) 70%); border: 1px solid var(--line);
+    border-bottom: 3px solid var(--p); border-radius: var(--radius);
+  }
+  .dcard:hover { border-color: #3a4862; border-bottom-color: var(--p); }
+  .dcard canvas { grid-row: 1 / span 3; }
+  .dcard .carview { width: 180px; height: 112px; }
+  .dcard .helmet { width: 112px; height: 112px; }
+  .dc-k { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; align-self: end; }
+  .dc-v { font-size: 1.6rem; font-weight: 800; display: flex; align-items: center; gap: .5rem; min-width: 0; }
+  .dc-v .flag { width: 2rem; height: auto; border-radius: 3px; }
+  .dc-go { color: var(--cyan); font-weight: 700; align-self: start; }
+  .dash-sec h2 { font-size: 1.15rem; margin-block-end: .6rem; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr)); gap: .6rem; margin-block-end: 1rem; }
+  .stat { background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; display: grid; gap: .1rem; }
+  .stat dt { color: var(--muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+  .stat dd { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat small { color: var(--muted); font-size: .78rem; min-height: 1.1em; }
+  .tbl { overflow-x: auto; border-radius: var(--radius); }
+  .res td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  @media (width < 520px) {
+    .dcard { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; justify-items: start; }
+    .dcard canvas { grid-row: auto; }
+  }
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 1rem; }
   .stats dt { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
   .stats dd { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -266,7 +330,7 @@
   /* the drivers list scrolls on its own, under a fixed drawer heading */
   .drawer-left .drawer-body { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
   .drawer-left .tower { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; min-height: 0; padding-bottom: calc(.25rem + var(--panel-overlap, 0px)); }
-  .drawer-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: .1rem .3rem .5rem; }
+  .drawer-title, .tw-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: .1rem .3rem .5rem; }
   .drawer-tab {
     width: var(--tab-w); flex: none; align-self: center; min-height: 7.5rem;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem;
@@ -283,7 +347,53 @@
   .drawer-left[data-open="false"] .drawer-tab::after { content: "›"; }
   .drawer-right .drawer-tab::after { content: "›"; }
   .drawer-right[data-open="false"] .drawer-tab::after { content: "‹"; }
-  .tower { display: grid; gap: 4px; align-content: start; }
+  .tower { display: grid; gap: 3px; align-content: start; grid-auto-rows: var(--row-h); }
+
+  /* timing tower: fixed grid columns, fixed row height, tabular figures, every slot always present */
+  .drawer-left {
+    --row-h: 1.95rem;
+    /* pos | flag | code | INT | GAP | tyre | pit */
+    /* INT / GAP: fixed upper bound, shrink only with the drawer (never with their text) */
+    --tw-cols: 1.9rem 1.35rem 3rem minmax(0, 5.6rem) minmax(0, 5.6rem) 1.15rem 1.2rem;
+    --tw-gap: .3rem;
+  }
+  .tw-head { display: grid; gap: .3rem; padding-bottom: .35rem; }
+  .tw-head .tw-title { padding-bottom: 0; }
+  .tw-top {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .4rem;
+    background: rgb(15 20 29 / .55); border: 1px solid rgb(35 44 59 / .8); border-radius: 8px; padding: .3rem .55rem;
+    font-variant-numeric: tabular-nums; line-height: 1.2;
+  }
+  .tw-sess { font-weight: 800; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .tw-clock { font-weight: 800; font-size: 1.05rem; min-width: 5ch; text-align: center; }
+  .tw-lap { font-weight: 700; color: var(--muted); text-align: end; white-space: nowrap; font-size: .82rem; }
+  .tw-cols, .trow { display: grid; grid-template-columns: var(--tw-cols); column-gap: var(--tw-gap); align-items: center; justify-content: start; }
+  .tw-cols { padding-inline: .45rem; font-size: .66rem; font-weight: 800; letter-spacing: .08em; color: var(--muted); }
+  .tw-cols span:nth-child(4), .tw-cols span:nth-child(5) { text-align: end; }
+  .card.trow {
+    height: var(--row-h); padding: 0 .45rem; border-radius: 6px; font-size: .9rem; line-height: 1;
+    font-variant-numeric: tabular-nums; overflow: hidden; contain: layout paint;
+  }
+  .trow > * { min-width: 0; }
+  .trow .pos { font-weight: 800; color: var(--muted); text-align: end; }
+  .trow .flag { width: 1.35rem; height: auto; aspect-ratio: 4 / 3; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
+  .trow .flag.none { visibility: hidden; }
+  .trow .code { font-weight: 800; letter-spacing: .04em; white-space: nowrap; overflow: hidden; }
+  .trow .t { text-align: end; white-space: nowrap; overflow: hidden; text-overflow: clip; font-weight: 700; font-size: .82rem; }
+  .trow .gap { color: var(--muted); }
+  .trow .int.pb-time { color: #3ccf6a; }
+  .trow .int.num { color: var(--muted); }
+  .trow .ty, .trow .pb { font-style: normal; font-weight: 800; font-size: .74rem; text-align: center; line-height: 1; }
+  .trow .ty-S { color: #f2433d; } .trow .ty-M { color: #f5c84c; } .trow .ty-H { color: #fefefe; }
+  .trow .ty-I { color: #3ccf6a; } .trow .ty-W { color: #2d8cff; }
+  .trow .pb {
+    display: grid; place-items: center; height: 1.15rem; border-radius: 3px;
+    background: rgb(254 254 254 / .9); color: #090c12; font-size: .66rem;
+  }
+  /* reserved, invisible: the slot keeps its size so nothing moves when it appears */
+  .trow .off { visibility: hidden; }
+  .trow.is-out .code, .trow.is-out .t { color: var(--muted); }
+  .tower > li { will-change: auto; }
   .unread { background: var(--red); color: var(--white); border-radius: 999px; font-size: .72rem; min-width: 1.3rem; padding: .05rem .4rem; text-align: center; writing-mode: horizontal-tb; }
   .chat-body { display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
   .chat-status { color: var(--muted); font-size: .78rem; padding: .1rem .3rem .5rem; }
@@ -294,9 +404,18 @@
 }
 
 
-/* Under 900 px (phones, portrait tablets) only one drawer opens at a time, so it may use most of the width. */
+/* Under 900 px (phones, portrait tablets) only one drawer opens at a time, so it may use most of the width.
+   The timing tower needs no more than ~23rem, so the drivers drawer stops there and the map stays visible. */
 @media (width < 900px) {
   body { --drawer-w: calc(100vw - var(--tab-w) * 2 - 3.5rem); }
+  .drawer-left { --drawer-w: min(calc(100vw - var(--tab-w) * 2 - 1rem), 23rem); }
+}
+/* Phones: tighter tower columns so INT and GAP keep room for `+1:15.500`. */
+@media (width < 520px) {
+  .drawer-left { --tw-cols: 1.5rem 1.2rem 2.6rem minmax(0, 5rem) minmax(0, 5rem) 1rem 1.05rem; --tw-gap: .22rem; }
+  .card.trow, .tw-cols { padding-inline: .35rem; }
+  .trow .t { font-size: .76rem; }
+  .trow .flag { width: 1.2rem; }
 }
 
 /* Narrow screens (under 900 px: phones, iPad portrait): the HUD becomes a compact full-width bar under the header,

@@ -52,7 +52,7 @@
     <nav aria-label="Primary">
       <a href="#features">Features</a>
       <a href="#platforms">Platforms</a>
-      <a class="btn btn-small" href="app/">Open Slipstream</a>
+      <a class="btn btn-small no-speculate" data-auth href="https://slipstream-api.timothymccaslin.workers.dev/auth/twitch/start?return=https%3A%2F%2Ftimothyrmccaslin-sys.github.io%2FSlipstream%2Fapp%2F%3Fview%3Ddashboard">Login</a>
     </nav>
   </header>
 
@@ -69,7 +69,8 @@
       <h1 id="hero-title">Race data at full speed.</h1>
       <p class="lede">An unofficial live Formula&nbsp;1 dashboard: live timing on track maps, and a Twitch chat race game your viewers can join. Now being rebuilt in Rust, for native apps and the web.</p>
       <p class="cta-row">
-        <a class="btn" href="app/">Open Slipstream <span aria-hidden="true">→</span></a>
+        <a class="btn no-speculate" data-auth href="https://slipstream-api.timothymccaslin.workers.dev/auth/twitch/start?return=https%3A%2F%2Ftimothyrmccaslin-sys.github.io%2FSlipstream%2Fapp%2F%3Fview%3Ddashboard"><span data-auth-label>Login</span> <span aria-hidden="true">→</span></a>
+        <a class="text-link" href="app/">Watch a race without signing in</a>
       </p>
     </section>
 
@@ -138,16 +139,34 @@
     <section class="section cta" aria-labelledby="cta-title">
       <h2 id="cta-title">Want to see it running?</h2>
       <p class="section-lede">Slipstream is the Twitch chat race game, rebuilt from the ground up in Rust and running on WebAssembly.</p>
-      <p class="cta-row"><a class="btn" href="app/">Open Slipstream <span aria-hidden="true">→</span></a></p>
+      <p class="cta-row"><a class="btn no-speculate" data-auth href="https://slipstream-api.timothymccaslin.workers.dev/auth/twitch/start?return=https%3A%2F%2Ftimothyrmccaslin-sys.github.io%2FSlipstream%2Fapp%2F%3Fview%3Ddashboard"><span data-auth-label>Login</span> <span aria-hidden="true">→</span></a></p>
     </section>
   </main>
 
   <footer class="site-footer">
     <p><strong>Slipstream</strong> is an unofficial fan project. It is not affiliated with, endorsed by, or associated with Formula&nbsp;1, the FIA, or any team or driver. F1, FORMULA ONE and related marks belong to their respective owners.</p>
-    <p>Live data from <a href="https://openf1.org/" rel="noopener">OpenF1</a>. Set in <a href="https://fonts.google.com/specimen/Saira" rel="noopener">Saira</a> (SIL OFL 1.1). Source on <a href="https://github.com/timothyrmccaslin-sys/Slipstream" rel="noopener">GitHub</a>.</p>
+    <p>Live data from <a href="https://openf1.org/" rel="noopener">OpenF1</a>. Set in <a href="https://fonts.google.com/specimen/Saira" rel="noopener">Saira</a> (SIL OFL 1.1). Flags from <a href="https://github.com/lipis/flag-icons" rel="noopener">flag-icons</a> (MIT). Source on <a href="https://github.com/timothyrmccaslin-sys/Slipstream" rel="noopener">GitHub</a>.</p>
   </footer>
 
   <script>
+    // Signed in (a saved, unexpired session from the app): "Login" becomes "Dashboard".
+    (() => {
+      let tok = null;
+      try { tok = localStorage.getItem("slipstream.session.v1"); } catch {}
+      let ok = false;
+      try {
+        const body = tok && tok.split(".")[1];
+        const p = body && JSON.parse(atob(body.replace(/-/g, "+").replace(/_/g, "/")));
+        ok = !!p && typeof p.exp === "number" && p.exp * 1000 > Date.now();
+      } catch {}
+      if (!ok) return;
+      for (const a of document.querySelectorAll("a[data-auth]")) {
+        a.href = "app/?view=dashboard";
+        a.classList.remove("no-speculate");
+        const l = a.querySelector("[data-auth-label]");
+        if (l) l.textContent = "Dashboard"; else a.textContent = "Dashboard";
+      }
+    })();
     // Speculative loading fallback for browsers without Speculation Rules (Safari, Firefox):
     // prefetch an internal link once, when it is hovered, focused or touched.
     if (!(HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules"))) {

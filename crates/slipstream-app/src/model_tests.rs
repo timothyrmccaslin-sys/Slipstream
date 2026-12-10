@@ -61,9 +61,10 @@ fn joins_batch_car_lookups_and_apply_saved_liveries() {
     assert_eq!(call.url, format!("{DEFAULT_API}/cars?logins=alice,bob"));
     let mut l = Livery::default_for("x");
     l.number = 77;
-    let body = serde_json::to_string(&CarsResponse { cars: vec![CarRecord { login: "bob".into(), display_name: "Bob".into(), livery: l.clone() }] }).unwrap();
+    let body = serde_json::to_string(&CarsResponse { cars: vec![CarRecord { login: "bob".into(), display_name: "Bob".into(), livery: l.clone(), country: "JP".into() }] }).unwrap();
     a.on_response(req.clone(), 200, &body, &st);
     assert_eq!(a.game.entrant("bob").unwrap().livery, l);
+    assert_eq!(a.game.entrant("bob").unwrap().country, "JP", "profile country");
     assert_ne!(a.game.entrant("alice").unwrap().livery.number, 0);
     assert_eq!(a.chat.len(), 2);
     assert_eq!(a.unread.badge(), "", "drawer starts open");
@@ -76,7 +77,6 @@ fn joins_batch_car_lookups_and_apply_saved_liveries() {
 fn bots_only_race_reaches_results_and_asks_to_sign_in() {
     let mut a = app("?simspeed=64&laps=2");
     let st = Mem::default();
-    a.act("tog:house", &st, "");
     a.act("lobby:bots", &st, "");
     a.act("lobby:start", &st, "");
     assert_eq!(a.game.phase, Phase::Race);
@@ -95,12 +95,12 @@ fn bots_only_race_reaches_results_and_asks_to_sign_in() {
     let html = view::panel(&a);
     assert!(html.contains("Results"));
     assert!(html.contains("<table"));
-    assert!(a.post_status.contains("THIR13N"));
+    assert!(a.post_status.contains("channel owner"));
     assert!(a.take_requests().iter().all(|(r, _)| !matches!(r, Req::PostResults(..))));
 }
 
 #[test]
-fn broadcaster_session_posts_results() {
+fn purchased_owner_session_posts_results() {
     let mut a = app("?simspeed=64&laps=2");
     let st = Mem::default();
     // payload {"sub":"1","login":"thir13n","name":"THIR13N","exp":9999999999}
@@ -112,9 +112,12 @@ fn broadcaster_session_posts_results() {
     let reqs = a.take_requests();
     let me = reqs.iter().find(|(r, _)| *r == Req::Me).unwrap();
     assert_eq!(me.1.bearer.as_deref(), Some(tok.as_str()));
-    let body = serde_json::to_string(&Me { login: "thir13n".into(), display_name: "THIR13N".into(), broadcaster: true, car: None }).unwrap();
+    assert_eq!(a.desired_channel(), None, "wait for /me before joining a chat");
+    let body = serde_json::to_string(&Me { login: "thir13n".into(), display_name: "THIR13N".into(), broadcaster: true, car: None, purchased: true, country: "US".into() }).unwrap();
     a.on_response(Req::Me, 200, &body, &st);
     assert!(a.session.as_ref().unwrap().broadcaster);
+    assert_eq!(a.desired_channel().as_deref(), Some("thir13n"));
+    a.set_view(View::Race);
     a.on_chat(&msg("viewer1", "!join"), 0.0);
     a.act("lobby:start", &st, "");
     let mut t = 0.0;
@@ -181,4 +184,141 @@ fn leaderboard_view_renders_rows_and_errors() {
     a.on_response(Req::Leaderboard, 200, &serde_json::to_string(&lb).unwrap(), &st);
     let h = view::leaderboard(&a);
     assert!(h.contains("Ann") && h.contains("<b>43</b>") && h.contains("3 races"));
+}
+
+fn signed_in(login_payload: &str, purchased: bool, q: &str) -> (App, Mem) {
+    let mut a = app(q);
+    let st = Mem::default();
+    let tok = format!("v1.{login_payload}.sig");
+    a.boot_session(&st, &format!("#session={tok}"));
+    let login = a.session.as_ref().unwrap().login.clone();
+    let body = serde_json::to_string(&Me { login: login.clone(), display_name: login, broadcaster: false, car: None, purchased, country: "BR".into() }).unwrap();
+    a.on_response(Req::Me, 200, &body, &st);
+    (a, st)
+}
+
+const ALICE: &str = "eyJzdWIiOiIyIiwibG9naW4iOiJhbGljZSIsIm5hbWUiOiJBbGljZSIsImV4cCI6OTk5OTk5OTk5OX0";
+const BOBBY: &str = "eyJzdWIiOiIzIiwibG9naW4iOiJib2JieSIsIm5hbWUiOiJCb2JieSIsImV4cCI6OTk5OTk5OTk5OX0";
+
+#[test]
+fn logged_out_nav_has_race_and_no_dashboard() {
+    let a = app("?view=dashboard");
+    assert_eq!(a.view, View::Dashboard, "until boot_session runs");
+    let mut a = a;
+    a.boot_session(&Mem::default(), "");
+    assert_eq!(a.view, View::Race);
+    let n = view::nav(&a);
+    assert!(n.contains("nav:race") && !n.contains("nav:buy") && !n.contains("nav:dashboard"));
+    assert!(n.contains("My Car") && n.contains("My Driver"));
+    assert_eq!(a.desired_channel().as_deref(), Some("thir13n"));
+}
+
+#[test]
+fn signed_in_without_purchase_sees_buy_instead_of_race() {
+    let (mut a, st) = signed_in(ALICE, false, "");
+    assert_eq!(a.view, View::Dashboard, "sign-in lands on the dashboard");
+    let n = view::nav(&a);
+    assert!(n.contains("nav:buy") && !n.contains("nav:race") && n.contains("nav:dashboard"));
+    a.act("nav:race", &st, "");
+    assert_eq!(a.view, View::Buy);
+    let buy = view::buy_page(&a);
+    let text: String = buy.split('<').map(|p| p.split_once('>').map_or(p, |x| x.1)).collect();
+    assert_eq!(text, "In Early Development - Check Back Soon");
+    assert_eq!(a.channel(), "thir13n", "not purchased: no own channel");
+    // the Race URL is redirected too
+    let (a, _) = signed_in(ALICE, false, "?view=race");
+    assert_eq!(a.view, View::Buy);
+}
+
+#[test]
+fn purchased_session_races_on_its_own_channel() {
+    let (mut a, st) = signed_in(BOBBY, true, "?view=race");
+    assert_eq!(a.view, View::Race);
+    assert_eq!(a.desired_channel().as_deref(), Some("bobby"));
+    assert!(view::panel(&a).contains("BOBBY"));
+    assert!(view::nav(&a).contains("nav:race"));
+    a.act("signout", &st, "");
+    assert_eq!(a.channel(), "thir13n", "back to the public channel");
+    // ?channel= still wins for testing
+    let (a, _) = signed_in(BOBBY, true, "?channel=somebody");
+    assert_eq!(a.channel(), "somebody");
+}
+
+#[test]
+fn dashboard_requests_and_renders_history_and_records() {
+    let (mut a, st) = signed_in(ALICE, false, "");
+    let reqs = a.take_requests();
+    let hist = reqs.iter().find(|(r, _)| *r == Req::History).expect("history");
+    assert!(hist.1.url.ends_with("/me/history?limit=50") && hist.1.bearer.is_some());
+    assert!(reqs.iter().any(|(r, _)| *r == Req::Records));
+    let row = slipstream_core::api::HistoryRow { race_id: "r1".into(), at: 1_796_947_199, track_id: "monza".into(), track_name: "Monza".into(), channel: "thir13n".into(), grid: Some(7), pos: 2, classified: true, entrants: 24, best_lap_s: Some(81.234), points: 18, season: "2026-12".into() };
+    let recs = slipstream_core::records::compute(&[row.clone()], 1_796_947_199);
+    a.on_response(Req::History, 200, &serde_json::to_string(&History { rows: vec![row] }).unwrap(), &st);
+    a.on_response(Req::Records, 200, &serde_json::to_string(&recs).unwrap(), &st);
+    let h = view::dashboard(&a);
+    for want in ["My Car", "My Driver", "Brazil", "10 Dec 2026", "Monza", "THIR13N", "7 → <b>2nd</b>", "1:21.234", "Personal records", "December 2026", "Most wins in a season"] {
+        assert!(h.contains(want), "{want} missing");
+    }
+}
+
+#[test]
+fn driver_page_picks_a_country_and_saves_helmet() {
+    let (mut a, st) = signed_in(ALICE, false, "?view=driver");
+    assert_eq!(a.view, View::Driver);
+    assert_eq!(a.driver_draft.country, "BR");
+    a.input("country_q", "usa");
+    let h = view::driver_page(&a);
+    assert!(h.contains("data-c=\"US\"><button") && h.contains("data-c=\"FR\" hidden"));
+    a.act("country:US", &st, "");
+    a.input("helmet_primary", "#123456");
+    assert_eq!(a.driver_draft.country, "US");
+    a.act("country:ZZ", &st, "");
+    assert_eq!(a.driver_draft.country, "US", "unknown codes ignored");
+    a.take_requests();
+    a.act("drv:save", &st, "");
+    let reqs = a.take_requests();
+    let (_, call) = reqs.iter().find(|(r, _)| matches!(r, Req::PutDriver(_))).expect("put driver");
+    assert!(call.url.ends_with("/me/driver") && call.method == "PUT");
+    assert!(call.body.as_ref().unwrap().contains("\"country\":\"US\"") && call.body.as_ref().unwrap().contains("#123456"));
+    // the car page no longer edits the helmet
+    assert!(!view::car_page(&a).contains("helmet_primary"));
+}
+
+#[test]
+fn chat_join_country_shows_a_flag_in_the_tower() {
+    let mut a = app("");
+    a.on_chat(&msg("viewer", "!join Germany"), 0.0);
+    assert_eq!(a.game.entrant("viewer").unwrap().country, "DE");
+    let t = view::tower(&a);
+    assert!(t.contains("flags/de.svg") && t.contains("<span class=\"code\">VIE</span>"));
+}
+
+#[test]
+fn tower_rows_always_have_the_same_slots() {
+    let mut a = app("?simspeed=8&laps=3");
+    let st = Mem::default();
+    a.act("lobby:bots", &st, "");
+    a.act("lobby:start", &st, "");
+    let mut t = 0.0;
+    let mut checked = 0;
+    while a.game.phase != Phase::Results && t < 900_000.0 {
+        t += 100.0;
+        a.tick(t);
+        if (t as u64) % 500 == 0 {
+            let html = view::tower(&a);
+            for row in html.split("<li ").skip(1) {
+                // pos, flag, code, int, gap, tyre, pit: 7 slots in every row
+                assert_eq!(row.matches("class=\"pos\"").count(), 1);
+                assert_eq!(row.matches("class=\"flag").count(), 1);
+                assert_eq!(row.matches("class=\"code\"").count(), 1);
+                assert_eq!(row.matches("class=\"t int").count(), 1);
+                assert_eq!(row.matches("class=\"t gap").count(), 1);
+                assert_eq!(row.matches("class=\"ty").count(), 1);
+                assert_eq!(row.matches("class=\"pb").count(), 1);
+                checked += 1;
+            }
+            assert!(view::tower_head(&a).contains("LAP"));
+        }
+    }
+    assert!(checked > 100, "checked {checked} t {t} {:?}", a.game.phase);
 }
