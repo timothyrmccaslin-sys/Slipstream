@@ -12,7 +12,7 @@ pub mod logic;
 mod app {
     use crate::logic::*;
     use serde::{Deserialize, Serialize};
-    use slipstream_core::api::{ApiError, CarRecord, CarsResponse, Leaderboard, Me, RaceReport};
+    use slipstream_core::api::{ApiError, CarRecord, CarsResponse, DriverRecord, History, HistoryRow, Leaderboard, Me, RaceReport};
     use slipstream_core::livery::Livery;
     use slipstream_core::scoring::{points_for, Standing};
     use wasm_bindgen::{JsCast, JsValue};
@@ -134,10 +134,14 @@ mod app {
             (Method::Get, "/me") => me(&ctx, &req).await,
             (Method::Get, "/me/car") => me_car_get(&ctx, &req).await,
             (Method::Put, "/me/car") => me_car_put(&ctx, &mut req).await,
+            (Method::Get, "/me/driver") => me_driver_get(&ctx, &req).await,
+            (Method::Put, "/me/driver") => me_driver_put(&ctx, &mut req).await,
+            (Method::Get, "/me/history") => me_history(&ctx, &req, &query).await,
+            (Method::Get, "/me/records") => me_records(&ctx, &req).await,
             (Method::Get, "/cars") => cars(&ctx, &query).await,
             (Method::Post, "/results") => results(&ctx, &mut req).await,
             (Method::Get, "/leaderboard") => leaderboard(&ctx, &query).await,
-            (_, "/health" | "/auth/twitch/start" | "/auth/twitch/callback" | "/me" | "/me/car" | "/cars" | "/results" | "/leaderboard") => {
+            (_, "/health" | "/auth/twitch/start" | "/auth/twitch/callback" | "/me" | "/me/car" | "/me/driver" | "/me/history" | "/me/records" | "/cars" | "/results" | "/leaderboard") => {
                 err(405, "method_not_allowed", "Method not allowed.")
             }
             _ => err(404, "not_found", "No such endpoint."),
@@ -267,6 +271,9 @@ mod app {
             )
             .bind(&[u.id.as_str().into(), login.as_str().into(), u.display_name.as_str().into(), now.into()])?,
             d.prepare("UPDATE cars SET login = ?2 WHERE user_id = ?1").bind(&[u.id.as_str().into(), login.as_str().into()])?,
+            // A new profile starts with a random country (the driver can change it on My Driver).
+            d.prepare("UPDATE users SET country = ?2 WHERE id = ?1 AND (country IS NULL OR country = '')")
+                .bind(&[u.id.as_str().into(), random_country()?.into()])?,
         ])
         .await?;
         let session = Session { sub: u.id, login, name: u.display_name, exp: ctx.now_s + SESSION_DAYS * 86400 };
@@ -276,43 +283,85 @@ mod app {
 
     // ---- cars -----------------------------------------------------------------------------------------------
 
+    /// A profile row: the user (if signed in once) and their car (if saved). Either side may be missing.
     #[derive(Deserialize)]
     struct CarRow {
         login: String,
         display_name: Option<String>,
-        primary_color: String,
-        secondary_color: String,
-        number: f64,
-        helmet_primary: String,
-        helmet_secondary: String,
+        country: Option<String>,
+        primary_color: Option<String>,
+        secondary_color: Option<String>,
+        number: Option<f64>,
+        helmet_primary: Option<String>,
+        helmet_secondary: Option<String>,
     }
 
     impl CarRow {
+        fn saved_car(&self) -> bool {
+            self.primary_color.is_some()
+        }
         fn record(self) -> CarRecord {
+            let d = Livery::default_for(&self.login);
             CarRecord {
                 display_name: self.display_name.unwrap_or_else(|| self.login.clone()),
-                login: self.login,
                 livery: Livery {
-                    primary: self.primary_color,
-                    secondary: self.secondary_color,
-                    number: self.number as u8,
-                    helmet_primary: self.helmet_primary,
-                    helmet_secondary: self.helmet_secondary,
+                    primary: self.primary_color.unwrap_or(d.primary),
+                    secondary: self.secondary_color.unwrap_or(d.secondary),
+                    number: self.number.map_or(d.number, |n| n as u8),
+                    helmet_primary: self.helmet_primary.unwrap_or(d.helmet_primary),
+                    helmet_secondary: self.helmet_secondary.unwrap_or(d.helmet_secondary),
                 },
+                country: self.country.filter(|c| slipstream_core::country::is_code(c)).unwrap_or_default(),
+                login: self.login,
             }
         }
     }
 
-    const CAR_SELECT: &str = "SELECT c.login, u.display_name, c.primary_color, c.secondary_color, c.number, c.helmet_primary, c.helmet_secondary \
-                              FROM cars c LEFT JOIN users u ON u.id = c.user_id";
+    const CAR_SELECT: &str = "SELECT u.login, u.display_name, u.country, c.primary_color, c.secondary_color, c.number, c.helmet_primary, c.helmet_secondary \
+                              FROM users u LEFT JOIN cars c ON c.user_id = u.id";
+
+    fn random_country() -> Result<String> {
+        let hex = random_hex(4)?;
+        let u = u32::from_str_radix(&hex, 16).unwrap_or(0) as f64 / 4_294_967_296.0;
+        Ok(slipstream_core::country::random_from(u).to_string())
+    }
+
+    async fn profile_of(ctx: &Ctx, user_id: &str) -> Result<Option<CarRow>> {
+        db(ctx)?.prepare(format!("{CAR_SELECT} WHERE u.id = ?1")).bind(&[user_id.into()])?.first::<CarRow>(None).await
+    }
 
     async fn car_of(ctx: &Ctx, user_id: &str) -> Result<Option<Livery>> {
-        let r = db(ctx)?.prepare(format!("{CAR_SELECT} WHERE c.user_id = ?1")).bind(&[user_id.into()])?.first::<CarRow>(None).await?;
-        Ok(r.map(|c| c.record().livery))
+        Ok(profile_of(ctx, user_id).await?.filter(|r| r.saved_car()).map(|c| c.record().livery))
+    }
+
+    /// The profile country, assigning (and saving) a random one if the profile has none yet.
+    async fn country_of(ctx: &Ctx, s: &Session) -> Result<String> {
+        let have = profile_of(ctx, &s.sub).await?.and_then(|r| r.country).filter(|c| slipstream_core::country::is_code(c));
+        if let Some(c) = have {
+            return Ok(c);
+        }
+        let c = random_country()?;
+        let d = db(ctx)?;
+        d.batch(vec![
+            d.prepare("INSERT OR IGNORE INTO users (id, login, display_name, created_at, last_login_at) VALUES (?1, ?2, ?3, ?4, ?4)")
+                .bind(&[s.sub.as_str().into(), s.login.as_str().into(), s.name.as_str().into(), (ctx.now_s as f64).into()])?,
+            d.prepare("UPDATE users SET country = ?2 WHERE id = ?1").bind(&[s.sub.as_str().into(), c.as_str().into()])?,
+        ])
+        .await?;
+        Ok(c)
     }
 
     fn broadcaster(ctx: &Ctx) -> String {
         var(&ctx.env, "BROADCASTER_LOGIN", BROADCASTER_DEFAULT).to_ascii_lowercase()
+    }
+
+    async fn purchased(ctx: &Ctx, login: &str) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct P {
+            purchased: f64,
+        }
+        let r = db(ctx)?.prepare("SELECT purchased FROM entitlements WHERE login = ?1").bind(&[login.into()])?.first::<P>(None).await?;
+        Ok(r.map_or(false, |p| p.purchased != 0.0))
     }
 
     async fn me(ctx: &Ctx, req: &Request) -> Result<Response> {
@@ -321,7 +370,9 @@ mod app {
             Err(r) => return r,
         };
         let car = car_of(ctx, &s.sub).await?;
-        json(&Me { broadcaster: s.login == broadcaster(ctx), login: s.login, display_name: s.name, car }, 200)
+        let country = country_of(ctx, &s).await?;
+        let purchased = purchased(ctx, &s.login).await?;
+        json(&Me { broadcaster: s.login == broadcaster(ctx), login: s.login, display_name: s.name, car, purchased, country }, 200)
     }
 
     async fn me_car_get(ctx: &Ctx, req: &Request) -> Result<Response> {
@@ -330,26 +381,12 @@ mod app {
             Err(r) => return r,
         };
         let car = car_of(ctx, &s.sub).await?;
-        json(&CarRecord { livery: car.unwrap_or_else(|| Livery::default_for(&s.login)), login: s.login, display_name: s.name }, 200)
+        let country = country_of(ctx, &s).await?;
+        json(&CarRecord { livery: car.unwrap_or_else(|| Livery::default_for(&s.login)), login: s.login, display_name: s.name, country }, 200)
     }
 
-    async fn me_car_put(ctx: &Ctx, req: &mut Request) -> Result<Response> {
-        let s = match auth(ctx, req) {
-            Ok(s) => s,
-            Err(r) => return r,
-        };
-        let body = req.text().await?;
-        if body.len() > 2048 {
-            return err(413, "too_large", "Request too large.");
-        }
-        #[derive(Deserialize)]
-        struct Put {
-            livery: Livery,
-        }
-        let liv = match serde_json::from_str::<Put>(&body).map_err(|e| e.to_string()).and_then(|p| p.livery.validate()) {
-            Ok(l) => l,
-            Err(e) => return err(400, "bad_car", &e),
-        };
+    /// Save a full livery row (insert or replace) for the signed-in user.
+    async fn save_livery(ctx: &Ctx, s: &Session, liv: &Livery) -> Result<()> {
         let d = db(ctx)?;
         d.batch(vec![
             // The user row normally exists from sign-in; make sure (cars reference users).
@@ -374,7 +411,136 @@ mod app {
             ])?,
         ])
         .await?;
-        json(&CarRecord { login: s.login, display_name: s.name, livery: liv }, 200)
+        Ok(())
+    }
+
+    /// My Car: colours and number. The helmet belongs to My Driver and is kept as saved.
+    async fn me_car_put(ctx: &Ctx, req: &mut Request) -> Result<Response> {
+        let s = match auth(ctx, req) {
+            Ok(s) => s,
+            Err(r) => return r,
+        };
+        let body = req.text().await?;
+        if body.len() > 2048 {
+            return err(413, "too_large", "Request too large.");
+        }
+        #[derive(Deserialize)]
+        struct Put {
+            livery: Livery,
+        }
+        let liv = match serde_json::from_str::<Put>(&body).map_err(|e| e.to_string()).and_then(|p| p.livery.validate()) {
+            Ok(l) => l,
+            Err(e) => return err(400, "bad_car", &e),
+        };
+        let mut liv = liv;
+        if let Some(old) = car_of(ctx, &s.sub).await? {
+            liv.helmet_primary = old.helmet_primary;
+            liv.helmet_secondary = old.helmet_secondary;
+        }
+        save_livery(ctx, &s, &liv).await?;
+        let country = country_of(ctx, &s).await?;
+        json(&CarRecord { login: s.login, display_name: s.name, livery: liv, country }, 200)
+    }
+
+    async fn me_driver_get(ctx: &Ctx, req: &Request) -> Result<Response> {
+        let s = match auth(ctx, req) {
+            Ok(s) => s,
+            Err(r) => return r,
+        };
+        let liv = car_of(ctx, &s.sub).await?.unwrap_or_else(|| Livery::default_for(&s.login));
+        let country = country_of(ctx, &s).await?;
+        json(&DriverRecord { helmet_primary: liv.helmet_primary, helmet_secondary: liv.helmet_secondary, country }, 200)
+    }
+
+    /// My Driver: helmet colours and country.
+    async fn me_driver_put(ctx: &Ctx, req: &mut Request) -> Result<Response> {
+        let s = match auth(ctx, req) {
+            Ok(s) => s,
+            Err(r) => return r,
+        };
+        let body = req.text().await?;
+        if body.len() > 2048 {
+            return err(413, "too_large", "Request too large.");
+        }
+        let drv = match serde_json::from_str::<DriverRecord>(&body).map_err(|e| e.to_string()).and_then(|d| d.validate()) {
+            Ok(d) => d,
+            Err(e) => return err(400, "bad_driver", &e),
+        };
+        let mut liv = car_of(ctx, &s.sub).await?.unwrap_or_else(|| Livery::default_for(&s.login));
+        liv.helmet_primary = drv.helmet_primary.clone();
+        liv.helmet_secondary = drv.helmet_secondary.clone();
+        save_livery(ctx, &s, &liv).await?;
+        db(ctx)?.prepare("UPDATE users SET country = ?2 WHERE id = ?1").bind(&[s.sub.as_str().into(), drv.country.as_str().into()])?.run().await?;
+        json(&drv, 200)
+    }
+
+    #[derive(Deserialize)]
+    struct HistRow {
+        race_id: String,
+        at: f64,
+        track_id: String,
+        track_name: String,
+        channel: String,
+        grid: Option<f64>,
+        pos: f64,
+        classified: f64,
+        entrants: f64,
+        best_lap_s: Option<f64>,
+        points: f64,
+        season: String,
+    }
+
+    impl HistRow {
+        fn row(self) -> HistoryRow {
+            HistoryRow {
+                race_id: self.race_id,
+                at: self.at as u64,
+                track_id: self.track_id,
+                track_name: self.track_name,
+                channel: self.channel,
+                grid: self.grid.map(|g| g as u32),
+                pos: self.pos as u32,
+                classified: self.classified != 0.0,
+                entrants: self.entrants as u32,
+                best_lap_s: self.best_lap_s,
+                points: self.points as u32,
+                season: self.season,
+            }
+        }
+    }
+
+    async fn history_rows(ctx: &Ctx, login: &str, limit: u32) -> Result<Vec<HistoryRow>> {
+        let rows = db(ctx)?
+            .prepare(
+                "SELECT r.race_id AS race_id, x.created_at AS at, x.track_id AS track_id, x.track_name AS track_name, \
+                   COALESCE(x.channel, x.submitted_by) AS channel, r.grid AS grid, r.pos AS pos, r.classified AS classified, \
+                   x.entrants AS entrants, r.best_lap_s AS best_lap_s, r.points AS points, \
+                   COALESCE(x.season, strftime('%Y-%m', x.created_at, 'unixepoch')) AS season \
+                 FROM race_results r JOIN races x ON x.race_id = r.race_id WHERE r.login = ?1 ORDER BY x.created_at DESC LIMIT ?2",
+            )
+            .bind(&[login.into(), (limit as f64).into()])?
+            .all()
+            .await?
+            .results::<HistRow>()?;
+        Ok(rows.into_iter().map(HistRow::row).collect())
+    }
+
+    async fn me_history(ctx: &Ctx, req: &Request, query: &str) -> Result<Response> {
+        let s = match auth(ctx, req) {
+            Ok(s) => s,
+            Err(r) => return r,
+        };
+        let limit = query_param(query, "limit").and_then(|l| l.parse::<u32>().ok()).unwrap_or(50).clamp(1, 200);
+        json(&History { rows: history_rows(ctx, &s.login, limit).await? }, 200)
+    }
+
+    async fn me_records(ctx: &Ctx, req: &Request) -> Result<Response> {
+        let s = match auth(ctx, req) {
+            Ok(s) => s,
+            Err(r) => return r,
+        };
+        let rows = history_rows(ctx, &s.login, 10_000).await?;
+        json(&slipstream_core::records::compute(&rows, ctx.now_s), 200)
     }
 
     async fn cars(ctx: &Ctx, query: &str) -> Result<Response> {
@@ -384,7 +550,7 @@ mod app {
         }
         let marks: Vec<String> = (1..=logins.len()).map(|i| format!("?{i}")).collect();
         let args: Vec<JsValue> = logins.iter().map(|l| JsValue::from_str(l)).collect();
-        let rows = db(ctx)?.prepare(format!("{CAR_SELECT} WHERE c.login IN ({})", marks.join(","))).bind(&args)?.all().await?.results::<CarRow>()?;
+        let rows = db(ctx)?.prepare(format!("{CAR_SELECT} WHERE u.login IN ({})", marks.join(","))).bind(&args)?.all().await?.results::<CarRow>()?;
         let mut r = json(&CarsResponse { cars: rows.into_iter().map(CarRow::record).collect() }, 200)?;
         r.headers_mut().set("Cache-Control", "public, max-age=15")?;
         Ok(r)
@@ -397,8 +563,9 @@ mod app {
             Ok(s) => s,
             Err(r) => return r,
         };
-        if s.login != broadcaster(ctx) {
-            return err(403, "forbidden", "Only the broadcaster can submit race results.");
+        // Any driver who has purchased can post results for races run on their own channel.
+        if !purchased(ctx, &s.login).await? {
+            return err(403, "forbidden", "Racing on your own channel needs a purchase.");
         }
         let body = req.text().await?;
         if body.len() > 64 * 1024 {
@@ -411,13 +578,18 @@ mod app {
         if let Err(e) = rep.check() {
             return err(400, "bad_report", &e);
         }
+        let channel = rep.channel.clone().unwrap_or_else(|| s.login.clone()).to_ascii_lowercase();
+        if channel != s.login {
+            return err(403, "forbidden", "You can only submit results for your own channel.");
+        }
+        let season = slipstream_core::records::season_of(ctx.now_s);
         let d = db(ctx)?;
         let exists = d.prepare("SELECT race_id FROM races WHERE race_id = ?1").bind(&[rep.race_id.as_str().into()])?.first::<serde_json::Value>(None).await?;
         if exists.is_some() {
             return json(&serde_json::json!({ "ok": true, "duplicate": true }), 200);
         }
         let mut stmts = vec![d
-            .prepare("INSERT INTO races (race_id, track_id, track_name, laps, entrants, submitted_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+            .prepare("INSERT INTO races (race_id, track_id, track_name, laps, entrants, submitted_by, created_at, channel, season) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
             .bind(&[
                 rep.race_id.as_str().into(),
                 rep.track_id.as_str().into(),
@@ -426,14 +598,18 @@ mod app {
                 (rep.entries.len() as f64).into(),
                 s.login.as_str().into(),
                 (ctx.now_s as f64).into(),
+                channel.as_str().into(),
+                season.as_str().into(),
             ])?];
         let mut stored = 0;
         for e in rep.entries.iter().filter(|e| !e.bot) {
             let classified = !e.out;
             let pts = points_for(e.pos, classified);
             let best = e.best_lap_s.map(JsValue::from_f64).unwrap_or(JsValue::NULL);
+            let grid = e.grid.map(|g| JsValue::from_f64(g as f64)).unwrap_or(JsValue::NULL);
+            let country = e.country.as_deref().filter(|c| slipstream_core::country::is_code(c)).map(JsValue::from_str).unwrap_or(JsValue::NULL);
             stmts.push(
-                d.prepare("INSERT INTO race_results (race_id, login, name, pos, classified, points, best_lap_s) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+                d.prepare("INSERT INTO race_results (race_id, login, name, pos, classified, points, best_lap_s, grid, country) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
                     .bind(&[
                         rep.race_id.as_str().into(),
                         e.login.to_ascii_lowercase().as_str().into(),
@@ -442,6 +618,8 @@ mod app {
                         (classified as i32 as f64).into(),
                         (pts as f64).into(),
                         best,
+                        grid,
+                        country,
                     ])?,
             );
             stored += 1;
