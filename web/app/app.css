@@ -235,8 +235,9 @@
   .stats dd { font-weight: 700; font-variant-numeric: tabular-nums; }
 
   /* side drawers: overlay the map, slide with a CSS transition */
+  .race-top { display: contents; }
   .drawer {
-    position: absolute; top: var(--top-h, 3.4rem); bottom: 0; z-index: 6; overflow: hidden;
+    position: absolute; top: calc(var(--top-h, 3.4rem) + var(--hud-h, 0px)); bottom: 0; z-index: 6; overflow: hidden;
     display: flex; align-items: stretch;
     width: calc(var(--drawer-w) + var(--tab-w));
     transition: translate .28s cubic-bezier(.2, .7, .2, 1);
@@ -285,4 +286,31 @@
 /* Under 900 px (phones, portrait tablets) only one drawer opens at a time, so it may use most of the width. */
 @media (width < 900px) {
   body { --drawer-w: calc(100vw - var(--tab-w) * 2 - 3.5rem); }
+}
+
+/* Narrow screens (under 900 px: phones, iPad portrait): the HUD becomes a compact full-width bar under the header,
+   with the command list inside it; both drawers start below the bar so they never cover it. */
+@media (width < 900px) {
+  .race-top {
+    display: flex; align-items: center; gap: .6rem;
+    position: absolute; z-index: 7; top: var(--top-h, 3.4rem); left: 0; right: 0;
+    min-height: 2.4rem; padding: .25rem max(.7rem, env(safe-area-inset-right)) .25rem max(.7rem, env(safe-area-inset-left));
+    background: var(--glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgb(35 44 59 / .7);
+  }
+  .race-top .cmds {
+    position: static; flex: none; display: flex; flex-wrap: nowrap; gap: .5rem;
+    font-size: .78rem; line-height: 1.2;
+  }
+  .race-top .hud {
+    position: static; flex: 1 1 auto; min-width: 0; margin: 0;
+    display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: .7rem;
+    font-size: .8rem; line-height: 1.15;
+  }
+  .race-top .hud-track { flex: 1 1 auto; min-width: 0; text-align: end; }
+  .race-top .hud-track b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+  .race-top .hud-track span { display: none; }
+  .race-top .hud-stat { flex: none; white-space: nowrap; }
+  .race-top .hud-stat span { font-size: .6rem; }
+  .race-top .hud-fc { display: none; }
 }

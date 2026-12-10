@@ -466,22 +466,16 @@ fn layout_vars() {
         _ => 0.0,
     };
     set_var("--panel-overlap", overlap);
-}
-
-/// What covers the map canvas, for fitting the track into the visible area. Drawers cover their side; the lobby /
-/// results panel covers the bottom only when it leaves enough room above it.
-fn map_insets(app: &App) -> scene::Insets {
-    let top = rect("top").map_or(0.0, |r| r.bottom());
-    let vh = win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0);
-    let tab_r = rect("chat-toggle").map_or(41.6, |r| r.width());
-    let tab_l = rect("drivers-toggle").map_or(41.6, |r| r.width());
-    let left = tab_l + if app.drivers_open { rect("drivers-body").map_or(0.0, |r| r.width()) } else { 0.0 };
-    let right = tab_r + if app.unread.open { rect("chat-body").map_or(0.0, |r| r.width()) } else { 0.0 };
-    let bottom = rect("panel").map_or(0.0, |r| {
-        let cover = vh - r.top() + 12.0;
-        if vh - top - cover >= vh * 0.45 { cover } else { 0.0 }
-    });
-    scene::Insets { left, top, right, bottom }
+    // Narrow screens: the HUD bar sits under the header and the drawers start below it.
+    let hud_h = if vw < 900.0 {
+        match rect("race-top") {
+            Some(r) => (r.bottom() - top).max(0.0),
+            None => 0.0,
+        }
+    } else {
+        0.0
+    };
+    set_var("--hud-h", hud_h);
 }
 
 fn frame(shell: &S, t: f64) {
@@ -491,7 +485,7 @@ fn frame(shell: &S, t: f64) {
         if sh.app.view == View::Race {
             if let Some(c) = by_id("map").and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()) {
                 if let Some(mut p) = CanvasPainter::for_canvas(&c, None) {
-                    scene::draw_race_in(&mut p, &sh.app, map_insets(&sh.app));
+                    scene::draw_race(&mut p, &sh.app);
                 }
             }
         }
