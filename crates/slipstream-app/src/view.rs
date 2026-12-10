@@ -98,17 +98,15 @@ pub fn account_menu_panel(app: &App) -> String {
     s
 }
 
-/// Account button (avatar initial + Twitch name) and its popover menu: Dashboard, My Driver, Sign out.
-/// The menu sits right after its trigger; `popovertarget` makes the button its implicit anchor.
+/// Account button (avatar initial + Twitch name); `popovertarget` opens the menu from [`account_menu_panel`].
 fn account_menu(name: &str) -> String {
     let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-    let mut s = format!(
+    format!(
         "<button type=\"button\" id=\"acct-btn\" class=\"acct\" popovertarget=\"acct-menu\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-label=\"Account: {}\"><span class=\"acct-av\" aria-hidden=\"true\">{}</span><span class=\"acct-name\">{}</span><svg class=\"acct-caret\" viewBox=\"0 0 10 6\" width=\"10\" height=\"6\" aria-hidden=\"true\"><path d=\"M1 1l4 4 4-4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg></button>",
         esc(name),
         esc(&initial),
         esc(name)
-    );
-    s
+    )
 }
 
 /// A self-hosted SVG flag (`app/flags/<a2>.svg`), or an empty slot of the same size so nothing shifts.
@@ -265,7 +263,8 @@ pub fn tower_rows(app: &App) -> Vec<TowerRow> {
                     let gap = if r.down > 0 { fmt::laps_down(r.down) } else { fmt::interval(r.gap_s) };
                     if fresh_pb { (fmt::lap_time(c.last_lap_t), gap, true) } else { (fmt::interval(r.int_s), gap, false) }
                 };
-                let pit = !c.out && !sim.qualifying && (c.pit.is_some() || (c.last_pit_lap >= 0 && c.laps_done as i64 <= c.last_pit_lap));
+                // Only while the car is actually in the pit lane or stopped; cleared as soon as it rejoins.
+                let pit = !c.out && !sim.qualifying && c.pit.is_some();
                 let state = if c.out { " is-out" } else if c.finished { " is-fin" } else { "" };
                 out.push(TowerRow {
                     id: c.id.clone(),

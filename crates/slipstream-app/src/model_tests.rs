@@ -327,3 +327,52 @@ fn tower_rows_always_have_the_same_slots() {
     }
     assert!(checked > 100, "checked {checked} t {t} {:?}", a.game.phase);
 }
+
+#[test]
+fn pit_badge_shows_only_while_in_the_pit() {
+    let mut a = app("?simspeed=1&laps=6");
+    let st = Mem::default();
+    a.act("lobby:bots", &st, "");
+    a.act("lobby:start", &st, "");
+    let id = a.game.sim.as_ref().unwrap().cars[5].id.clone();
+    let badge = |a: &crate::model::App| view::tower_rows(a).into_iter().find(|r| r.id == id).map(|r| r.pit).unwrap();
+    let in_pit = |a: &crate::model::App| a.game.sim.as_ref().unwrap().cars.iter().find(|c| c.id == id).unwrap().pit.is_some();
+    let mut t = 0.0;
+    // let the race get going, then ask that car to pit
+    while a.game.sim.as_ref().unwrap().cars.iter().find(|c| c.id == id).unwrap().lap < 2 && t < 900_000.0 {
+        t += 100.0;
+        a.tick(t);
+    }
+    assert_eq!(a.game.phase, Phase::Race);
+    assert!(!badge(&a), "no badge before pitting");
+    let r = a.game.sim.as_mut().unwrap().command(&id, slipstream_core::chat::Command::Pit);
+    assert!(!matches!(r, slipstream_core::sim::CmdResult::Ignored), "pit accepted: {r:?}");
+    let (mut saw_in, mut saw_out_after) = (false, false);
+    while a.game.phase == Phase::Race && t < 900_000.0 {
+        t += 100.0;
+        a.tick(t);
+        if a.game.phase != Phase::Race {
+            break;
+        }
+        let (b, p) = (badge(&a), in_pit(&a));
+        assert_eq!(b, p, "badge follows the pit state exactly (t={t})");
+        if p {
+            saw_in = true;
+        } else if saw_in {
+            saw_out_after = true;
+            // still racing after rejoining: the badge stays off for the rest of the lap
+            for _ in 0..50 {
+                t += 100.0;
+                a.tick(t);
+                if a.game.phase != Phase::Race {
+                    break;
+                }
+                assert!(!badge(&a) || in_pit(&a), "badge cleared after rejoining");
+            }
+            break;
+        }
+    }
+    assert!(saw_in && saw_out_after, "the car pitted and rejoined");
+    // the slot is reserved either way (hidden with visibility, same markup)
+    assert!(view::tower(&a).contains("pb off"));
+}
