@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Slipstream</title>
+  <meta name="description" content="Slipstream: the Twitch chat racing game. Viewers type !join to race; link Twitch to bring your own car.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#090c12">
+  <link rel="icon" href="../icons/favicon.ico" sizes="48x48">
+  <link rel="icon" href="../icons/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <link rel="preload" href="../fonts/Saira-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="pkg/slipstream_app_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+  <link rel="preload" href="tracks.json" as="fetch" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <script type="module">
+    import init from "./pkg/slipstream_app.js";
+    init({ module_or_path: new URL("./pkg/slipstream_app_bg.wasm", import.meta.url) }).catch((e) => {
+      const b = document.getElementById("boot");
+      if (b) { b.textContent = "Slipstream couldn't start in this browser."; b.dataset.state = "error"; }
+      console.error(e);
+    });
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="../" aria-label="Slipstream home">
+      <img src="../img/wordmark-1x.webp" srcset="../img/wordmark-1x.webp 1x, ../img/wordmark-2x.webp 2x" alt="Slipstream" width="150" height="28">
+    </a>
+    <nav id="nav" class="nav" aria-label="App"></nav>
+  </header>
+
+  <div class="shell">
+    <main id="main" class="main">
+      <p id="boot" class="boot" role="status">Starting Slipstream…</p>
+
+      <section id="view-race" class="race" aria-label="Race" hidden>
+        <div class="stage">
+          <canvas id="map" class="map" role="img" aria-label="Track map with the cars"></canvas>
+          <ul id="cmds" class="cmds" aria-label="Chat commands"></ul>
+          <div id="hud" class="hud" aria-live="off"></div>
+        </div>
+        <ol id="tower" class="tower" aria-label="Drivers"></ol>
+        <section id="panel" class="panel" aria-label="Race control" hidden></section>
+      </section>
+
+      <section id="view-leaderboard" class="page" aria-label="Leaderboard" hidden></section>
+      <section id="view-car" class="page" aria-label="My car" hidden></section>
+    </main>
+
+    <aside id="chat" class="chat" data-open="true" aria-label="Twitch chat">
+      <button id="chat-toggle" class="chat-toggle" type="button" data-act="chat:toggle" aria-controls="chat-body" aria-expanded="true">
+        <span>Chat</span><span id="chat-badge" class="unread" hidden></span>
+      </button>
+      <div id="chat-body" class="chat-body">
+        <p id="chat-status" class="chat-status" role="status"></p>
+        <ol id="chat-list" class="chat-list" aria-live="polite" aria-relevant="additions"></ol>
+      </div>
+    </aside>
+  </div>
+
+  <dialog id="card" class="bigcard" closedby="any" aria-label="Driver">
+    <div id="card-body"></div>
+  </dialog>
+
+  <footer class="foot"><p>Slipstream is an unofficial fan project, not affiliated with Formula 1, the FIA or any team. <a href="../classic/">Classic app</a></p></footer>
+</body>
+</html>

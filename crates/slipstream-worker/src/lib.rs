@@ -352,6 +352,9 @@ mod app {
         };
         let d = db(ctx)?;
         d.batch(vec![
+            // The user row normally exists from sign-in; make sure (cars reference users).
+            d.prepare("INSERT OR IGNORE INTO users (id, login, display_name, created_at, last_login_at) VALUES (?1, ?2, ?3, ?4, ?4)")
+                .bind(&[s.sub.as_str().into(), s.login.as_str().into(), s.name.as_str().into(), (ctx.now_s as f64).into()])?,
             d.prepare("DELETE FROM cars WHERE login = ?1 AND user_id <> ?2").bind(&[s.login.as_str().into(), s.sub.as_str().into()])?,
             d.prepare(
                 "INSERT INTO cars (user_id, login, primary_color, secondary_color, number, helmet_primary, helmet_secondary, updated_at) \

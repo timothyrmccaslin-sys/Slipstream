@@ -14,3 +14,7 @@ F1Dash-shots/
 # local test shots
 *-shots/
 scenery-cache/
+
+# Worker local dev
+crates/slipstream-worker/.dev.vars
+crates/slipstream-worker/.wrangler/

@@ -18,10 +18,13 @@ pub const COUNTDOWN_STEP: u32 = 15;
 pub const HEAT_CARD_S: f64 = 10.0;
 /// Real seconds after the flag before the results screen.
 pub const AFTER_FLAG_MS: f64 = 2500.0;
-pub const BOT_NAMES: [&str; 8] = ["Ada", "Bolt", "Cruz", "Dash", "Echo", "Flux", "Gale", "Hawk"];
+pub const BOT_NAMES: [&str; 24] = [
+    "Ada", "Bolt", "Cruz", "Dash", "Echo", "Flux", "Gale", "Hawk", "Iris", "Jett", "Kite", "Lux", "Moss", "Nova", "Onyx", "Pike",
+    "Quill", "Rex", "Sky", "Tusk", "Uma", "Vex", "Wren", "Zed",
+];
 
 pub fn bot_name(i: usize) -> String {
-    BOT_NAMES.get(i).map(|s| s.to_string()).unwrap_or_else(|| (i + 1).to_string())
+    BOT_NAMES.get(i).map(|s| s.to_string()).unwrap_or_else(|| format!("Bot{}", i + 1))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -256,6 +259,13 @@ impl Game {
         self.track = Some(t);
     }
 
+    /// "New track" in the lobby: pick another circuit, keep everyone who joined.
+    pub fn reroll_track(&mut self) {
+        if self.phase == Phase::Lobby && !self.countdown_running {
+            self.pick_track();
+        }
+    }
+
     /// Choose a specific track for the open lobby.
     pub fn set_track(&mut self, id: &str) -> bool {
         if self.phase != Phase::Lobby {
@@ -335,7 +345,7 @@ impl Game {
             let n = bot_name(i);
             let id = format!("bot-{}", n.to_lowercase());
             if self.entrant(&id).is_none() {
-                self.join(&id, &format!("Bot{n}"), true);
+                self.join(&id, &n, true);
             }
             i += 1;
         }
