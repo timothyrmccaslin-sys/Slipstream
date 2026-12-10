@@ -376,3 +376,4 @@ fn pit_badge_shows_only_while_in_the_pit() {
     // the slot is reserved either way (hidden with visibility, same markup)
     assert!(view::tower(&a).contains("pb off"));
 }
+

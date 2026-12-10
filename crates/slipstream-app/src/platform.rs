@@ -18,6 +18,14 @@ pub trait Painter {
     fn stroke_poly(&mut self, pts: &[(f64, f64)], closed: bool, color: &str, width: f64);
     fn circle(&mut self, x: f64, y: f64, r: f64, fill: Option<&str>, stroke: Option<(&str, f64)>);
     fn text(&mut self, x: f64, y: f64, s: &str, color: &str, size: f64, weight: u16, align: Align);
+    /// Fill the whole surface with a radial gradient, `inner` at the centre to `outer` at the corners.
+    fn backdrop(&mut self, inner: &str, outer: &str);
+    /// Draw an RGBA image of `w × h` pixels through the affine map `m` = [a, b, c, d, e, f]
+    /// (pixel (u, v) lands at (a·u + c·v + e, b·u + d·v + f)), smoothly interpolated.
+    fn image(&mut self, w: usize, h: usize, rgba: &[u8], m: [f64; 6]);
+    /// Draw a static layer once and reuse it while `key` is unchanged (the web shell keeps an offscreen canvas at
+    /// device-pixel resolution). Implementations without a cache simply call `draw` on themselves.
+    fn cached(&mut self, key: &str, draw: &mut dyn FnMut(&mut dyn Painter));
 }
 
 /// Key-value persistence (localStorage on the web).

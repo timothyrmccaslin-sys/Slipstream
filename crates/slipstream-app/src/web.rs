@@ -137,6 +137,64 @@ impl Painter for CanvasPainter {
         self.ctx.set_fill_style_str(color);
         let _ = self.ctx.fill_text(s, x, y);
     }
+    fn backdrop(&mut self, inner: &str, outer: &str) {
+        let (cx, cy) = (self.w / 2.0, self.h / 2.0);
+        let r = (cx * cx + cy * cy).sqrt();
+        match self.ctx.create_radial_gradient(cx, cy * 0.9, 0.0, cx, cy, r) {
+            Ok(g) => {
+                let _ = g.add_color_stop(0.0, inner);
+                let _ = g.add_color_stop(1.0, outer);
+                self.ctx.set_global_alpha(1.0);
+                self.ctx.set_fill_style_canvas_gradient(&g);
+                self.ctx.fill_rect(0.0, 0.0, self.w, self.h);
+            }
+            Err(_) => self.clear(outer),
+        }
+    }
+    fn image(&mut self, w: usize, h: usize, rgba: &[u8], m: [f64; 6]) {
+        let Some(c) = doc().create_element("canvas").ok().and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()) else { return };
+        c.set_width(w as u32);
+        c.set_height(h as u32);
+        let Some(cx) = c.get_context("2d").ok().flatten().and_then(|x| x.dyn_into::<CanvasRenderingContext2d>().ok()) else { return };
+        let Ok(img) = web_sys::ImageData::new_with_u8_clamped_array_and_sh(wasm_bindgen::Clamped(rgba), w as u32, h as u32) else { return };
+        let _ = cx.put_image_data(&img, 0.0, 0.0);
+        self.ctx.save();
+        let _ = self.ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+        self.ctx.set_image_smoothing_enabled(true);
+        let _ = self.ctx.draw_image_with_html_canvas_element(&c, 0.0, 0.0);
+        self.ctx.restore();
+    }
+    fn cached(&mut self, key: &str, draw: &mut dyn FnMut(&mut dyn Painter)) {
+        // key includes the device pixel ratio so moving between screens (or zooming) re-renders sharply
+        let key = format!("{key}@{}", win().device_pixel_ratio());
+        let hit = MAP_LAYER.with(|m| m.borrow().as_ref().map(|(k, _)| *k == key).unwrap_or(false));
+        if !hit {
+            let canvas: Option<HtmlCanvasElement> = doc().create_element("canvas").ok().and_then(|e| e.dyn_into().ok());
+            let Some(canvas) = canvas else {
+                draw(self);
+                return;
+            };
+            match CanvasPainter::for_canvas(&canvas, Some((self.w, self.h))) {
+                Some(mut off) => draw(&mut off),
+                None => {
+                    draw(self);
+                    return;
+                }
+            }
+            MAP_LAYER.with(|m| *m.borrow_mut() = Some((key, canvas)));
+        }
+        MAP_LAYER.with(|m| {
+            if let Some((_, c)) = m.borrow().as_ref() {
+                self.ctx.set_global_alpha(1.0);
+                let _ = self.ctx.draw_image_with_html_canvas_element_and_dw_and_dh(c, 0.0, 0.0, self.w, self.h);
+            }
+        });
+    }
+}
+
+thread_local! {
+    /// The race map's static layer (ground + raised track) at device-pixel resolution, keyed by track and size.
+    static MAP_LAYER: RefCell<Option<(String, HtmlCanvasElement)>> = const { RefCell::new(None) };
 }
 
 struct Shell {

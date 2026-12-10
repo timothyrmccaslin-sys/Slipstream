@@ -120,6 +120,35 @@ pub struct TrackJson {
     #[serde(default = "half_w")]
     pub half_w: f64,
     pub outline: Vec<[f64; 2]>,
+    /// Metres above the lap's lowest point, one per outline point (static build-time data).
+    #[serde(default)]
+    pub z: Vec<f64>,
+    #[serde(default)]
+    pub ground: Option<GroundJson>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct GroundJson {
+    pub x0: f64,
+    pub y0: f64,
+    pub step: f64,
+    pub w: usize,
+    pub h: usize,
+    pub shade: String,
+}
+
+impl GroundJson {
+    fn decode(&self) -> Option<crate::iso::Ground> {
+        let shade = crate::iso::b64(&self.shade);
+        (self.w >= 2 && self.h >= 2 && self.step > 0.0 && shade.len() == self.w * self.h).then(|| crate::iso::Ground {
+            x0: self.x0,
+            y0: self.y0,
+            step: self.step,
+            w: self.w,
+            h: self.h,
+            shade,
+        })
+    }
 }
 
 fn half_w() -> f64 {
@@ -131,6 +160,8 @@ pub struct TrackGeom {
     pub half_w: f64,
     pub place: String,
     pub country: String,
+    pub profile: crate::iso::Profile,
+    pub ground: Option<crate::iso::Ground>,
 }
 
 /// Options read from the page URL.
@@ -238,7 +269,14 @@ impl App {
             .tracks
             .into_iter()
             .filter(|t| t.outline.len() >= 8)
-            .map(|t| TrackGeom { track: Track::new(&t.id, &t.name, t.outline), half_w: t.half_w, place: t.place, country: t.country })
+            .map(|t| TrackGeom {
+                profile: crate::iso::Profile::new(&t.outline, &t.z),
+                ground: t.ground.as_ref().and_then(GroundJson::decode),
+                track: Track::new(&t.id, &t.name, t.outline),
+                half_w: t.half_w,
+                place: t.place,
+                country: t.country,
+            })
             .collect();
         let metas = tracks.iter().map(|g| TrackMeta { id: g.track.id.clone(), name: g.track.name.clone(), lap_m: g.track.len.max(1000.0) }).collect();
         let mut settings = Settings::default();

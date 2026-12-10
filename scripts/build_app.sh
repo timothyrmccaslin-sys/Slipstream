@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="${HOME}/.cargo/bin:${PATH}"
 cd "$ROOT"
 python3 scripts/make_app_tracks.py
+python3 scripts/make_app_elevation.py  # build-time elevation (OpenF1 z, cached); the app never calls OpenF1
 cargo build -p slipstream-app --target wasm32-unknown-unknown --release
 rm -rf web/app/pkg
 wasm-bindgen --target web --no-typescript --out-dir web/app/pkg target/wasm32-unknown-unknown/release/slipstream_app.wasm

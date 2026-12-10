@@ -8,6 +8,7 @@
 //! - `web` (wasm32 only): DOM/canvas/WebSocket/fetch/localStorage glue.
 
 pub mod fmt;
+pub mod iso;
 pub mod model;
 pub mod platform;
 pub mod scene;

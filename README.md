@@ -107,6 +107,8 @@ python3 -m http.server 8765 --directory docs
 
 ## Licence
 
+Slipstream race map elevation (`web/app/tracks.json`, fields `z` and `ground`, built by `scripts/make_app_elevation.py` at build time; the app never calls OpenF1): per-point track height from public [OpenF1](https://openf1.org/) car location `z` (one clean race lap per circuit, CC BY-NC-SA 4.0) for the 26 circuits OpenF1 covers; older venues use the AWS Terrain Tiles height grids above. The dark ground hillshade comes from the same terrain grids. The isometric view exaggerates relief so it reads at circuit scale.
+
 Country flags in `web/app/flags/` are from [flag-icons](https://github.com/lipis/flag-icons) (MIT, licence in `web/app/flags/LICENSE`).
 
 Application code is MIT (see `LICENSE`). OpenF1 data, TUM track geometry, OpenStreetMap data, terrain tiles and Formula 1 driver photographs keep their own licences, as noted above.
