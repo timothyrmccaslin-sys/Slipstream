@@ -237,16 +237,19 @@
   /* side drawers: overlay the map, slide with a CSS transition */
   .race-top { display: contents; }
   .drawer {
-    position: absolute; top: calc(var(--top-h, 3.4rem) + var(--hud-h, 0px)); bottom: 0; z-index: 6; overflow: hidden;
+    position: absolute; top: calc(var(--top-h, 3.4rem) + var(--hud-h, 0px)); bottom: 0; overflow: hidden;
     display: flex; align-items: stretch;
     width: calc(var(--drawer-w) + var(--tab-w));
-    transition: translate .28s cubic-bezier(.2, .7, .2, 1);
+    /* slide with left/right (not translate) so the drawer is no stacking context and its tab can sit above the panel */
+    transition: left .28s cubic-bezier(.2, .7, .2, 1), right .28s cubic-bezier(.2, .7, .2, 1);
   }
   .drawer-left { left: 0; }
   .drawer-right { right: 0; }
-  .drawer-left[data-open="false"] { translate: calc(-1 * var(--drawer-w)) 0; }
-  .drawer-right[data-open="false"] { translate: var(--drawer-w) 0; }
+  .drawer-left[data-open="false"] { left: calc(-1 * var(--drawer-w)); }
+  .drawer-right[data-open="false"] { right: calc(-1 * var(--drawer-w)); }
   .drawer-body {
+    /* below the lobby / results panel (7); the tab handle is above it (8) */
+    position: relative; z-index: 6;
     width: var(--drawer-w); min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch; scrollbar-width: thin;
     background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
@@ -264,6 +267,8 @@
     background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border: 1px solid rgb(35 44 59 / .8); color: var(--white); font-weight: 800; cursor: pointer;
     writing-mode: vertical-rl; padding: .8rem 0; touch-action: manipulation;
+    /* above the lobby / results panel (z-index 7) so the tab is always tappable */
+    position: relative; z-index: 8;
   }
   .drawer-left .drawer-tab { border-radius: 0 12px 12px 0; border-left: 0; }
   .drawer-right .drawer-tab { border-radius: 12px 0 0 12px; border-right: 0; }
