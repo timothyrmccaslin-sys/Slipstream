@@ -63,6 +63,19 @@ fn command_word(text: &str) -> Option<String> {
     }
 }
 
+/// `!join <country>`: the country a viewer typed after `!join`, if it parses (alpha-2 code). Unknown text → None.
+pub fn join_country(text: &str) -> Option<&'static str> {
+    if parse_command(text) != Some(Command::Join) {
+        return None;
+    }
+    let rest = text.trim_start().strip_prefix('!')?;
+    let rest = rest[4..].trim();
+    if rest.is_empty() {
+        return None;
+    }
+    crate::country::parse(rest)
+}
+
 /// Public game command in a chat message (case-insensitive, trailing text ignored).
 pub fn parse_command(text: &str) -> Option<Command> {
     match command_word(text)?.as_str() {
@@ -376,6 +389,14 @@ mod tests {
     #[test]
     fn chat_commands_parse() {
         assert_eq!(parse_command("!join"), Some(Command::Join));
+        assert_eq!(parse_command("!join USA"), Some(Command::Join));
+        assert_eq!(join_country("!join USA"), Some("US"));
+        assert_eq!(join_country("!JOIN united states"), Some("US"));
+        assert_eq!(join_country("  !join China"), Some("CN"));
+        assert_eq!(join_country("!join England"), Some("GB"));
+        assert_eq!(join_country("!join"), None);
+        assert_eq!(join_country("!join narnia"), None);
+        assert_eq!(join_country("!push USA"), None);
         assert_eq!(parse_command("  !PUSH now"), Some(Command::Push));
         assert_eq!(parse_command("!save"), Some(Command::Save));
         assert_eq!(parse_command("!pit soft"), Some(Command::Pit));

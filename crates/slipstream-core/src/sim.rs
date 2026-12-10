@@ -29,10 +29,6 @@ pub const HIDDEN_RISK: f64 = 1.2;
 pub const BASE_MISTAKE_PER_S: f64 = 0.00018;
 const WET_TRACK_RISK: [f64; 3] = [1.0, 1.2, 1.5];
 
-/// House driver: pit when the card's wear gauge shows this much.
-pub const HOUSE_WEAR_PIT_PCT: u32 = 60;
-/// House driver boost cooldown: once a minute of real time, i.e. 60 x SIM_SPEED race seconds.
-pub const HOUSE_BOOST_COOLDOWN_RACE_S: f64 = 60.0 * SIM_SPEED;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weather {
@@ -301,7 +297,8 @@ pub struct Entrant {
     pub name: String,
     pub livery: Livery,
     pub bot: bool,
-    pub house: bool,
+    /// ISO 3166-1 alpha-2 country code (upper case), shown as a flag.
+    pub country: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -351,7 +348,7 @@ pub struct Car {
     pub name: String,
     pub livery: Livery,
     pub bot: bool,
-    pub house: bool,
+    pub country: String,
     /// Distance in metres; the line is 0 / lap_m; the grid is behind it.
     pub d: f64,
     pub v: f64,
@@ -382,9 +379,7 @@ pub struct Car {
     pub ot_used: bool,
     pit_tyre: Option<Tyre>,
     pub last_pit_lap: i64,
-    house_boost_at: f64,
     cross_lap: Option<u32>,
-    autopilot_call: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -417,7 +412,6 @@ pub struct Event {
 pub enum CmdResult {
     Ignored,
     Locked,
-    House,
     Mode(Mode),
     Boost,
     Overtake,
@@ -448,7 +442,7 @@ pub struct RaceResult {
     pub pits: u32,
     pub best: Option<f64>,
     pub bot: bool,
-    pub house: bool,
+    pub country: String,
 }
 
 #[derive(Clone, Debug)]
@@ -519,7 +513,7 @@ impl RaceSim {
                 name: e.name,
                 livery: e.livery,
                 bot: e.bot,
-                house: e.house,
+                country: e.country,
                 d: -(8.0 + i as f64 * 8.0),
                 v: 0.0,
                 skill,
@@ -549,9 +543,7 @@ impl RaceSim {
                 ot_used: false,
                 pit_tyre: None,
                 last_pit_lap: -9,
-                house_boost_at: f64::NEG_INFINITY,
                 cross_lap: None,
-                autopilot_call: false,
             });
         }
         let mut sim = RaceSim {
@@ -590,10 +582,10 @@ impl RaceSim {
     /// A chat command from a joined driver.
     pub fn command(&mut self, id: &str, cmd: crate::chat::Command) -> CmdResult {
         let Some(i) = self.car_index(id) else { return CmdResult::Ignored };
-        self.command_idx(i, cmd, false)
+        self.command_idx(i, cmd)
     }
 
-    fn command_idx(&mut self, i: usize, cmd: crate::chat::Command, autopilot: bool) -> CmdResult {
+    fn command_idx(&mut self, i: usize, cmd: crate::chat::Command) -> CmdResult {
         use crate::chat::Command as C;
         let c = &self.cars[i];
         if c.out || c.finished || self.over {
@@ -601,9 +593,6 @@ impl RaceSim {
         }
         if self.qualifying {
             return CmdResult::Locked;
-        }
-        if c.house && !autopilot && !c.autopilot_call {
-            return CmdResult::House;
         }
         match cmd {
             C::Push => {
@@ -629,10 +618,6 @@ impl RaceSim {
             }
             C::Join => CmdResult::Ignored,
         }
-    }
-
-    fn house_call(&mut self, i: usize, cmd: crate::chat::Command) -> CmdResult {
-        self.command_idx(i, cmd, true)
     }
 
     fn boost(&mut self, i: usize) -> CmdResult {
@@ -732,7 +717,6 @@ impl RaceSim {
     fn sub(&mut self, h: f64) {
         self.t += h;
         if self.t < self.grid {
-            self.house_push();
             return;
         }
         let racing: Vec<usize> = (0..self.cars.len()).filter(|&i| !self.cars[i].out).collect();
@@ -821,7 +805,6 @@ impl RaceSim {
         let lead = self.rank();
         self.update_leader_lap(lead);
         self.check_overtakes();
-        self.house_continuous();
         if !self.over && !self.finish_order.is_empty() {
             let running = self.cars.iter().any(|c| !c.out && !c.finished);
             let winner_t = self.cars[self.finish_order[0]].finish_t;
@@ -875,13 +858,10 @@ impl RaceSim {
             c.lap = laps_done + 1;
             c.lap_noise = noise;
         }
-        if self.cars[i].bot && !self.cars[i].house && !self.cars[i].finished {
+        if self.cars[i].bot && !self.cars[i].finished {
             self.autopilot(i);
         }
         self.cars[i].cross_lap = Some(laps_done);
-        if self.cars[i].house {
-            self.house_lap_decisions(i);
-        }
         if self.cars[i].pit_req && !self.cars[i].finished {
             self.enter_pit(i);
         }
@@ -896,14 +876,14 @@ impl RaceSim {
         let c = &self.cars[i];
         let remaining = self.laps as i64 - c.lap as i64 + 1;
         if !c.pit_req && remaining > 2 && (c.tyre != best || c.wear > 0.8) {
-            self.command_idx(i, crate::chat::Command::Pit, false);
+            self.command_idx(i, crate::chat::Command::Pit);
             return;
         }
         let r = self.rng.next_f64();
         if r < 0.12 {
-            self.command_idx(i, crate::chat::Command::Push, false);
+            self.command_idx(i, crate::chat::Command::Push);
         } else if r < 0.24 {
-            self.command_idx(i, crate::chat::Command::Save, false);
+            self.command_idx(i, crate::chat::Command::Save);
         }
     }
 
@@ -933,7 +913,7 @@ impl RaceSim {
         }
         c.wear = w;
         c.wear_life = life;
-        c.mode = if q || c.house { Mode::Push } else { Mode::Normal };
+        c.mode = if q { Mode::Push } else { Mode::Normal };
         c.pits += 1;
         c.pit = None;
     }
@@ -980,9 +960,7 @@ impl RaceSim {
         c.finish_t = t;
         c.laps_done = laps_done;
         c.d = laps_done as f64 * lap_m;
-        if !c.house {
-            c.mode = Mode::Normal;
-        }
+        c.mode = Mode::Normal;
         c.pit_req = false;
         let name = c.name.clone();
         self.finish_order.push(i);
@@ -1079,78 +1057,10 @@ impl RaceSim {
                     pits: c.pits,
                     best: (c.best_lap_t > 0.0).then_some(c.best_lap_t),
                     bot: c.bot,
-                    house: c.house,
+                    country: c.country.clone(),
                 }
             })
             .collect()
-    }
-
-    // ---- THIR13N house driver -------------------------------------------------------------------------------
-
-    fn house_push(&mut self) {
-        for c in self.cars.iter_mut() {
-            if c.house && !c.out && c.mode != Mode::Push {
-                c.mode = Mode::Push;
-            }
-        }
-    }
-
-    /// Every step: permanent push; boost as soon as the cooldown is ready (not in the pit, not on the grid).
-    fn house_continuous(&mut self) {
-        if self.qualifying || self.over {
-            return;
-        }
-        for i in 0..self.cars.len() {
-            let c = &self.cars[i];
-            if !c.house || c.out || c.finished {
-                continue;
-            }
-            self.cars[i].mode = Mode::Push;
-            if self.cars[i].pit.is_some() || self.t < self.grid {
-                continue;
-            }
-            if self.t - self.cars[i].house_boost_at >= HOUSE_BOOST_COOLDOWN_RACE_S && self.house_call(i, crate::chat::Command::Boost) == CmdResult::Boost {
-                self.cars[i].house_boost_at = self.t;
-            }
-        }
-    }
-
-    /// Lap-line decisions for the house driver (after the lap counter advanced, before it may pit).
-    fn house_lap_decisions(&mut self, i: usize) {
-        let c = &self.cars[i];
-        if self.qualifying || c.out || c.finished || self.over {
-            return;
-        }
-        let laps_done = c.cross_lap.unwrap_or(0);
-        if c.lap == self.laps && !c.ot_used && c.ot.is_none() && c.pit.is_none() {
-            let lead = self.order.iter().copied().find(|&x| !self.cars[x].out);
-            if lead.is_some() && lead != Some(i) {
-                self.house_call(i, crate::chat::Command::Overtake);
-            }
-        }
-        let c = &self.cars[i];
-        if c.pit.is_some() || c.pit_req {
-            return;
-        }
-        if laps_done as i64 >= self.laps as i64 - 1 {
-            return;
-        }
-        if laps_done as i64 <= c.last_pit_lap + 1 {
-            return;
-        }
-        let ch = self.weather_plan.changes.get(self.next_change).cloned();
-        let to_change = ch.as_ref().map(|ch| ch.lap as i64 - c.lap as i64);
-        let weather_pit = to_change == Some(1);
-        let wear_pit = displayed_wear(c.wear) >= HOUSE_WEAR_PIT_PCT;
-        if !weather_pit && !wear_pit {
-            return;
-        }
-        if let (Some(ch), Some(tc)) = (ch, to_change) {
-            if (1..=2).contains(&tc) {
-                self.cars[i].pit_tyre = Some(best_tyre(ch.to));
-            }
-        }
-        self.house_call(i, crate::chat::Command::Pit);
     }
 
     // test hooks

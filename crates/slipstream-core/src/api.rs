@@ -9,6 +9,34 @@ pub struct CarRecord {
     pub login: String,
     pub display_name: String,
     pub livery: Livery,
+    /// Profile country (ISO alpha-2). Empty for old clients / no profile.
+    #[serde(default)]
+    pub country: String,
+}
+
+/// The driver half of a profile (`GET/PUT /me/driver`): helmet and country.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DriverRecord {
+    pub helmet_primary: String,
+    pub helmet_secondary: String,
+    /// ISO 3166-1 alpha-2, upper case.
+    pub country: String,
+}
+
+impl DriverRecord {
+    pub fn validate(mut self) -> Result<DriverRecord, String> {
+        for (name, c) in [("helmet_primary", &mut self.helmet_primary), ("helmet_secondary", &mut self.helmet_secondary)] {
+            if !crate::livery::is_hex_color(c) {
+                return Err(format!("{name} must be a #rrggbb colour"));
+            }
+            *c = c.to_ascii_lowercase();
+        }
+        self.country = self.country.to_ascii_uppercase();
+        if !crate::country::is_code(&self.country) {
+            return Err("unknown country".into());
+        }
+        Ok(self)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -23,6 +51,12 @@ pub struct Me {
     pub display_name: String,
     pub broadcaster: bool,
     pub car: Option<Livery>,
+    /// Has bought / subscribed: the Race page runs on their own channel.
+    #[serde(default)]
+    pub purchased: bool,
+    /// Profile country (ISO alpha-2).
+    #[serde(default)]
+    pub country: String,
 }
 
 /// One driver in a race report.
@@ -36,6 +70,11 @@ pub struct ReportEntry {
     pub out: bool,
     pub bot: bool,
     pub best_lap_s: Option<f64>,
+    /// Starting position (1-based).
+    #[serde(default)]
+    pub grid: Option<u32>,
+    #[serde(default)]
+    pub country: Option<String>,
 }
 
 /// `POST /results`: one finished main race.
@@ -47,6 +86,9 @@ pub struct RaceReport {
     pub track_name: String,
     pub laps: u32,
     pub entries: Vec<ReportEntry>,
+    /// Twitch channel the race ran on (lower-case login).
+    #[serde(default)]
+    pub channel: Option<String>,
 }
 
 impl RaceReport {
@@ -92,4 +134,57 @@ pub struct Leaderboard {
 pub struct ApiError {
     pub error: String,
     pub message: String,
+}
+
+/// One of my races (`GET /me/history`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HistoryRow {
+    pub race_id: String,
+    /// Unix seconds.
+    pub at: u64,
+    pub track_id: String,
+    pub track_name: String,
+    pub channel: String,
+    pub grid: Option<u32>,
+    pub pos: u32,
+    pub classified: bool,
+    pub entrants: u32,
+    pub best_lap_s: Option<f64>,
+    pub points: u32,
+    pub season: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct History {
+    pub rows: Vec<HistoryRow>,
+}
+
+/// Best result on one track.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TrackRecord {
+    pub track_id: String,
+    pub track_name: String,
+    pub races: u32,
+    pub best_finish: Option<u32>,
+    pub best_lap_s: Option<f64>,
+}
+
+/// Personal records (`GET /me/records`), computed server-side by [`crate::records::compute`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Records {
+    pub races: u32,
+    pub wins: u32,
+    pub podiums: u32,
+    pub points: u32,
+    pub dnfs: u32,
+    pub best_finish: Option<u32>,
+    pub best_lap_s: Option<f64>,
+    pub best_lap_track: Option<String>,
+    /// Most wins in one season, and which season.
+    pub most_season_wins: u32,
+    pub most_season_wins_season: Option<String>,
+    pub current_season: String,
+    pub current_season_points: u32,
+    pub current_season_wins: u32,
+    pub tracks: Vec<TrackRecord>,
 }

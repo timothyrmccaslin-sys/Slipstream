@@ -53,8 +53,6 @@ pub enum Stage {
 pub struct Settings {
     pub channel: String,
     pub countdown_s: u32,
-    /// Auto-join the channel owner as the autopilot house driver.
-    pub house_on: bool,
     /// Fill the field to 24 with bots at race start.
     pub fill_on: bool,
     pub auto_on: bool,
@@ -66,7 +64,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { channel: DEFAULT_CHANNEL.into(), countdown_s: COUNTDOWN_DEFAULT, house_on: true, fill_on: true, auto_on: false, speed: 1.0, laps: None }
+        Settings { channel: DEFAULT_CHANNEL.into(), countdown_s: COUNTDOWN_DEFAULT, fill_on: true, auto_on: false, speed: 1.0, laps: None }
     }
 }
 
@@ -146,6 +144,8 @@ pub struct Game {
     now_ms: f64,
     last_tick_ms: Option<f64>,
     race_counter: u32,
+    /// Countries typed with `!join <country>` in this lobby (they beat the saved profile).
+    chat_country: HashMap<String, String>,
 }
 
 impl Game {
@@ -181,6 +181,7 @@ impl Game {
             now_ms: 0.0,
             last_tick_ms: None,
             race_counter: 0,
+            chat_country: HashMap::new(),
         }
     }
 
@@ -188,12 +189,9 @@ impl Game {
         std::mem::take(&mut self.outbox)
     }
 
-    pub fn house_id(&self) -> String {
+    /// The Twitch channel this game listens to (lower-case login).
+    pub fn channel_login(&self) -> String {
         normalize_channel(&self.settings.channel).unwrap_or_else(|| DEFAULT_CHANNEL.into())
-    }
-
-    fn house_name(&self) -> String {
-        self.house_id().to_uppercase()
     }
 
     pub fn entrant(&self, id: &str) -> Option<&Entrant> {
@@ -233,8 +231,8 @@ impl Game {
         self.results = None;
         self.heats.clear();
         self.callouts.clear();
+        self.chat_country.clear();
         self.pick_track();
-        self.sync_house();
     }
 
     fn pick_track(&mut self) {
@@ -280,35 +278,23 @@ impl Game {
         true
     }
 
-    fn sync_house(&mut self) {
-        if self.phase != Phase::Lobby {
-            return;
-        }
-        let id = self.house_id();
-        let on = self.settings.house_on;
-        self.entrants.retain(|e| !(e.house && (!on || e.id != id)));
-        if !on || self.entrants.iter().any(|e| e.house) {
-            return;
-        }
-        if let Some(e) = self.entrants.iter_mut().find(|e| e.id == id) {
-            e.house = true;
-            return;
-        }
-        if self.entrants.len() >= MAX_ENTRANTS {
-            return;
-        }
-        let name = self.house_name();
-        self.entrants.insert(0, Entrant { id: id.clone(), name, livery: Livery::default_for(&id), bot: false, house: true });
-        self.outbox.push(Out::FetchCars(vec![id]));
-    }
-
     /// A viewer (or bot) joins the open lobby.
     pub fn join(&mut self, login: &str, name: &str, bot: bool) -> bool {
+        self.join_as(login, name, bot, None)
+    }
+
+    /// Join with an optional country typed in chat (`!join USA`). Country precedence: the chat choice for this race,
+    /// else the saved profile country (applied when the profile arrives, [`Game::apply_profile`]), else random.
+    pub fn join_as(&mut self, login: &str, name: &str, bot: bool, chat_country: Option<&str>) -> bool {
         if self.phase != Phase::Lobby || self.entrants.len() >= MAX_ENTRANTS || self.entrants.iter().any(|e| e.id == login) {
             return false;
         }
-        let house = self.settings.house_on && login == self.house_id();
-        self.entrants.push(Entrant { id: login.into(), name: if name.is_empty() { login.into() } else { name.into() }, livery: Livery::default_for(login), bot, house });
+        let random = crate::country::random_from(self.rng.next_f64());
+        let country = crate::country::resolve(chat_country, None, random);
+        if let Some(c) = chat_country {
+            self.chat_country.insert(login.to_string(), c.to_string());
+        }
+        self.entrants.push(Entrant { id: login.into(), name: if name.is_empty() { login.into() } else { name.into() }, livery: Livery::default_for(login), bot, country });
         if !bot {
             self.outbox.push(Out::FetchCars(vec![login.into()]));
         }
@@ -317,17 +303,29 @@ impl Game {
 
     /// Saved car from the API for a joined viewer (also updates a running race).
     pub fn apply_livery(&mut self, login: &str, livery: Livery) {
-        for e in self.entrants.iter_mut().filter(|e| e.id == login) {
+        self.apply_profile(login, livery, None);
+    }
+
+    /// Saved profile from the API (`GET /cars`): livery, and the profile country unless chat chose one for this race.
+    pub fn apply_profile(&mut self, login: &str, livery: Livery, profile_country: Option<&str>) {
+        let chat = self.chat_country.get(login).cloned();
+        let country = profile_country.filter(|c| crate::country::is_code(c)).map(|c| crate::country::resolve(chat.as_deref(), Some(c), c));
+        let set = |e: &mut Entrant| {
             e.livery = livery.clone();
-        }
-        for h in self.heats.iter_mut() {
-            for e in h.iter_mut().filter(|e| e.id == login) {
-                e.livery = livery.clone();
+            if let Some(c) = &country {
+                e.country = c.clone();
             }
+        };
+        self.entrants.iter_mut().filter(|e| e.id == login).for_each(set);
+        for h in self.heats.iter_mut() {
+            h.iter_mut().filter(|e| e.id == login).for_each(set);
         }
         if let Some(s) = self.sim.as_mut() {
             if let Some(i) = s.car_index(login) {
-                s.cars[i].livery = livery;
+                s.cars[i].livery = livery.clone();
+                if let Some(c) = &country {
+                    s.cars[i].country = c.clone();
+                }
             }
         }
     }
@@ -355,11 +353,6 @@ impl Game {
     pub fn set_countdown(&mut self, delta_steps: i32) {
         let v = self.settings.countdown_s as i64 + delta_steps as i64 * COUNTDOWN_STEP as i64;
         self.settings.countdown_s = v.clamp(COUNTDOWN_MIN as i64, COUNTDOWN_MAX as i64) as u32;
-    }
-
-    pub fn set_house(&mut self, on: bool) {
-        self.settings.house_on = on;
-        self.sync_house();
     }
 
     pub fn set_fill(&mut self, on: bool) {
@@ -557,8 +550,19 @@ impl Game {
             laps: sim.laps,
             entries: rows
                 .iter()
-                .map(|r| ReportEntry { login: r.id.clone(), name: r.name.clone(), pos: r.pos as u32, finished: r.finished, out: r.out, bot: r.bot, best_lap_s: r.best })
+                .map(|r| ReportEntry {
+                    login: r.id.clone(),
+                    name: r.name.clone(),
+                    pos: r.pos as u32,
+                    finished: r.finished,
+                    out: r.out,
+                    bot: r.bot,
+                    best_lap_s: r.best,
+                    grid: Some(r.car as u32 + 1),
+                    country: Some(r.country.clone()),
+                })
                 .collect(),
+            channel: Some(self.channel_login()),
         };
         self.results = Some(FinalResults { track_name: self.track_name(), rows, liveries, no_race: None, sole: None });
         self.outbox.push(Out::RaceFinished(report));
@@ -601,10 +605,6 @@ impl Game {
 
     pub fn on_chat(&mut self, m: &ChatMessage, now_ms: f64) {
         let Some(cmd) = crate::chat::parse_any_command(&m.text) else { return };
-        let house = self.house_id();
-        if m.login == house && self.entrant(&house).map_or(false, |e| e.house) {
-            return; // the house driver is on autopilot
-        }
         if cmd.hidden() {
             if self.phase != Phase::Race {
                 return;
@@ -623,7 +623,8 @@ impl Game {
             return;
         }
         if cmd == Command::Join {
-            self.join(&m.login, &m.name, false);
+            let c = crate::chat::join_country(&m.text);
+            self.join_as(&m.login, &m.name, false, c);
             return;
         }
         if self.phase == Phase::Race {

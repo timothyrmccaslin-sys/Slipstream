@@ -3,7 +3,7 @@ use crate::chat::Command as C;
 
 fn ent(n: usize) -> Vec<Entrant> {
     (0..n)
-        .map(|i| Entrant { id: format!("u{i}"), name: format!("User{i}"), livery: Livery::default_for(&format!("u{i}")), bot: false, house: false })
+        .map(|i| Entrant { id: format!("u{i}"), name: format!("User{i}"), livery: Livery::default_for(&format!("u{i}")), bot: false, country: "US".into() })
         .collect()
 }
 
@@ -491,130 +491,31 @@ fn add_bots_target_and_fill_to_24() {
     assert_eq!(bots_to_fill(40), 0);
 }
 
-// ---- house driver -------------------------------------------------------------------------------------------
-
-fn house_sim(seed: u32) -> RaceSim {
-    let mut e = ent(6);
-    e[3].house = true;
-    e[3].id = "thir13n".into();
-    e[3].name = "THIR13N".into();
-    dry(RaceSim::new(SimConfig { entrants: e, lap_m: 5000.0, laps: 20, seed, lap_time: Some(90.0), qualifying: false, grid_order: true }))
-}
+// ---- the channel owner is a normal racer ----------------------------------------------------------------------
 
 #[test]
-fn house_displayed_wear_matches_the_gauge() {
+fn displayed_wear_matches_the_gauge() {
     assert_eq!(displayed_wear(0.594), 59);
     assert_eq!(displayed_wear(0.595), 60);
     assert_eq!(displayed_wear(1.2), 100);
 }
 
 #[test]
-fn house_permanent_push_boost_on_cooldown_not_in_pit() {
-    let mut s = house_sim(1);
+fn channel_owner_obeys_their_own_chat_commands() {
+    let mut e = ent(6);
+    e[3].id = "thir13n".into();
+    e[3].name = "THIR13N".into();
+    let mut s = dry(RaceSim::new(SimConfig { entrants: e, lap_m: 5000.0, laps: 20, seed: 1, lap_time: Some(90.0), qualifying: false, grid_order: true }));
     s.step(2.0);
-    assert_eq!(s.cars[3].mode, Mode::Push, "push on the grid");
-    s.step(2.0);
-    let boosts = |s: &RaceSim| s.events.iter().filter(|e| e.kind == EventKind::Boost && e.car == Some(3)).count();
-    assert_eq!(boosts(&s), 1, "boost as soon as lights are out");
-    s.step(HOUSE_BOOST_COOLDOWN_RACE_S - 10.0);
-    assert_eq!(boosts(&s), 1);
-    s.cars[3].pit = Some(Pit { phase: PitPhase::Stop, left: 100.0, stop: 100.0, tyre: Tyre::Medium });
-    s.step(20.0);
-    assert_eq!(boosts(&s), 1, "no boost in the pit");
-    s.cars[3].pit = None;
-    s.step(1.0);
-    assert_eq!(boosts(&s), 2);
-    assert_eq!(s.cars[3].mode, Mode::Push);
+    assert_eq!(s.cars[3].mode, Mode::Normal, "no autopilot push on the grid");
+    s.step(60.0);
+    assert_eq!(s.command("thir13n", C::Save), CmdResult::Mode(Mode::Save));
+    assert_eq!(s.cars[3].mode, Mode::Save);
 }
 
 #[test]
-fn house_ignores_its_own_chat_commands() {
-    let mut s = house_sim(1);
-    assert_eq!(s.command("thir13n", C::Save), CmdResult::House);
-    assert_eq!(s.command("thir13n", C::Pit), CmdResult::House);
-}
-
-#[test]
-fn house_weather_pre_pit_one_lap_before_the_change_onto_upcoming_tyre() {
-    let mut s = house_sim(2);
-    s.set_plan(WeatherPlan { start: Weather::Dry, changes: vec![WeatherChange { lap: 8, to: Weather::Damp, announce_lap: 5 }] });
-    let mut g = 0;
-    while s.cars[3].pit.is_none() && g < 5000 {
-        s.step(0.5);
-        g += 1;
-    }
-    let c = &s.cars[3];
-    assert_eq!(c.pit.map(|p| p.tyre), Some(Tyre::Intermediate));
-    assert_eq!(c.cross_lap, Some(6), "boxed at the end of lap 6, starting lap 7 = the lap before the change");
-}
-
-#[test]
-fn house_wear_pit_at_60_percent() {
-    let mut s = house_sim(3);
-    s.step(100.0);
-    s.cars[3].wear = 0.61;
-    let mut g = 0;
-    while s.cars[3].pit.is_none() && g < 1000 {
-        s.step(0.5);
-        g += 1;
-    }
-    assert!(s.cars[3].pit.is_some());
-    assert_eq!(s.cars[3].pit.unwrap().tyre, Tyre::Medium);
-}
-
-#[test]
-fn house_last_lap_overtake_only_when_not_leading() {
-    let mut s = house_sim(4);
-    s.laps = 3;
-    let mut g = 0;
-    while s.cars[3].lap < 3 && g < 4000 {
-        s.step(0.5);
-        g += 1;
-    }
-    let leading = s.order.iter().copied().find(|&x| !s.cars[x].out) == Some(3);
-    let used = s.events.iter().any(|e| e.kind == EventKind::Overtake && e.car == Some(3));
-    assert_eq!(used, !leading);
-}
-
-#[test]
-fn house_qualifying_lockout() {
-    let mut e = ent(4);
-    e[0].house = true;
-    let mut s = RaceSim::new(SimConfig { entrants: e, lap_m: 5000.0, laps: HEAT_LAPS, seed: 1, lap_time: Some(90.0), qualifying: true, grid_order: true });
-    s.step(300.0);
-    assert!(!s.events.iter().any(|e| matches!(e.kind, EventKind::Boost | EventKind::Overtake | EventKind::Pit | EventKind::PitCall)));
-    assert_eq!(s.cars[0].mode, Mode::Push);
-}
-
-#[test]
-fn house_no_pits_on_consecutive_laps_and_one_stop_near_weather() {
-    let mut s = house_sim(5);
-    s.set_plan(WeatherPlan { start: Weather::Dry, changes: vec![WeatherChange { lap: 9, to: Weather::Damp, announce_lap: 6 }] });
-    // worn at lap 6: one stop on the upcoming tyre covers both
-    let mut g = 0;
-    while s.cars[3].lap < 7 && g < 6000 {
-        s.step(0.5);
-        g += 1;
-    }
-    s.cars[3].wear = 0.65;
-    let mut g = 0;
-    while s.cars[3].pit.is_none() && g < 2000 {
-        s.step(0.5);
-        g += 1;
-    }
-    assert_eq!(s.cars[3].pit.map(|p| p.tyre), Some(Tyre::Intermediate));
-    let first_pit_lap = s.cars[3].last_pit_lap;
-    // never on the very next lap
-    while s.cars[3].pit.is_some() {
-        s.step(0.5);
-    }
-    s.cars[3].wear = 0.9;
-    let mut g = 0;
-    while s.cars[3].lap as i64 <= first_pit_lap + 2 && g < 4000 {
-        s.step(0.5);
-        g += 1;
-        if s.cars[3].pit.is_some() {
-            assert!(s.cars[3].last_pit_lap > first_pit_lap + 1, "no consecutive-lap stops");
-        }
-    }
+fn results_carry_the_country() {
+    let mut s = dry(RaceSim::new(SimConfig { entrants: ent(3), lap_m: 5000.0, laps: 1, seed: 1, lap_time: Some(90.0), qualifying: false, grid_order: true }));
+    s.step(400.0);
+    assert!(s.results().iter().all(|r| r.country == "US"));
 }
