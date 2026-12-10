@@ -207,6 +207,9 @@ struct Shell {
     irc_attempt: u32,
     rng: Rng,
     shown_card: Option<String>,
+    /// WebGL2 driver point-of-view (created on first open); `pov_failed` = no WebGL2, use the old card.
+    pov: Option<crate::web_pov::PovGl>,
+    pov_failed: bool,
     car_key: String,
     /// Channel the chat socket is (being) joined to, and a generation that invalidates stale reconnects.
     irc_channel: Option<String>,
@@ -277,6 +280,8 @@ async fn boot() -> Result<(), JsValue> {
         irc_attempt: 0,
         rng: Rng::new(seed ^ 0x9e37_79b9),
         shown_card: None,
+        pov: None,
+        pov_failed: false,
         car_key: String::new(),
         irc_channel: None,
         irc_gen: 0,
@@ -604,9 +609,46 @@ fn update_dom(sh: &mut Shell) {
             s.set_text_content(Some(&st));
         }
     }
-    // big card dialog
+    // driver point-of-view (WebGL2), or the old big card where WebGL2 isn't available
+    let want = sh.app.selected.is_some();
+    if want && sh.pov.is_none() && !sh.pov_failed {
+        let made = by_id("pov-gl").and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()).and_then(|c| crate::web_pov::PovGl::new(&c));
+        match made {
+            Some(p) => sh.pov = Some(p),
+            None => sh.pov_failed = true,
+        }
+    }
+    let use_pov = !sh.pov_failed;
+    if let Some(dlg) = by_id("pov").and_then(|e| e.dyn_into::<HtmlDialogElement>().ok()) {
+        if want && use_pov {
+            set_html(sh, "pov-info", view::pov_info(&sh.app));
+            if let Some(i) = by_id("pov-info").and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+                let c = view::pov_color(&sh.app);
+                if i.style().get_property_value("--p").ok().as_deref() != Some(c.as_str()) {
+                    let _ = i.style().set_property("--p", &c);
+                }
+            }
+            if let Some(b) = by_id("pov-cam") {
+                let chase = sh.app.pov_cam == crate::pov::CamMode::Chase;
+                let v = if chase { "true" } else { "false" };
+                if b.get_attribute("aria-pressed").as_deref() != Some(v) {
+                    let _ = b.set_attribute("aria-pressed", v);
+                }
+            }
+            if !dlg.open() {
+                if let Some(p) = sh.pov.as_mut() {
+                    p.reduce_motion = reduced_motion();
+                    p.reset_clock();
+                }
+                let _ = dlg.show_modal();
+            }
+            sh.shown_card = sh.app.selected.clone();
+        } else if dlg.open() {
+            dlg.close();
+        }
+    }
     if let Some(dlg) = by_id("card").and_then(|e| e.dyn_into::<HtmlDialogElement>().ok()) {
-        if sh.app.selected.is_some() {
+        if want && !use_pov {
             let body = view::big_card(&sh.app);
             set_html(sh, "card-body", body);
             if let Some(b) = by_id("card-body") {
@@ -756,6 +798,21 @@ fn frame(shell: &S, t: f64) {
             if let Some(c) = by_id("map").and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()) {
                 if let Some(mut p) = CanvasPainter::for_canvas(&c, None) {
                     scene::draw_race(&mut p, &sh.app);
+                }
+            }
+        }
+        if sh.app.selected.is_some() && !doc().hidden() {
+            let open = by_id("pov").and_then(|e| e.dyn_into::<HtmlDialogElement>().ok()).is_some_and(|d| d.open());
+            if open {
+                let lost = sh.pov.as_ref().is_some_and(|p| p.lost());
+                if lost {
+                    // context lost (GPU reset, backgrounded tab): rebuild on a later frame once it's restored
+                    sh.pov = None;
+                } else {
+                    let sh = &mut *sh;
+                    if let Some(p) = sh.pov.as_mut() {
+                        p.render(&sh.app, t, win().device_pixel_ratio());
+                    }
                 }
             }
         }
@@ -1004,6 +1061,54 @@ fn wire_events(shell: &S) -> Result<(), JsValue> {
     d.add_event_listener_with_callback("input", input.as_ref().unchecked_ref())?;
     d.add_event_listener_with_callback("change", input.as_ref().unchecked_ref())?;
     input.forget();
+    // Driver view closed (Esc / back gesture / close button): clear the selection. Arrow keys switch driver.
+    if let Some(dlg) = by_id("pov") {
+        let s = shell.clone();
+        let close = Closure::<dyn FnMut()>::new(move || {
+            let mut sh = s.borrow_mut();
+            sh.app.selected = None;
+            sh.shown_card = None;
+        });
+        dlg.add_event_listener_with_callback("close", close.as_ref().unchecked_ref())?;
+        close.forget();
+        let s = shell.clone();
+        let keys = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+            let a = match e.key().as_str() {
+                "ArrowLeft" => "pov:prev",
+                "ArrowRight" => "pov:next",
+                "c" | "C" => "pov:cam",
+                _ => return,
+            };
+            e.prevent_default();
+            act(&s, a);
+        });
+        dlg.add_event_listener_with_callback("keydown", keys.as_ref().unchecked_ref())?;
+        keys.forget();
+    }
+    if let Some(c) = by_id("pov-gl") {
+        // let the browser restore a lost context; the next frame rebuilds the renderer
+        let lost = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| e.prevent_default());
+        c.add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref())?;
+        lost.forget();
+    }
+    // Tap a car on the race map to open its driver view.
+    if let Some(m) = by_id("map") {
+        let s = shell.clone();
+        let tap = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |e: web_sys::MouseEvent| {
+            let Some(c) = e.current_target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
+            let r = c.get_bounding_client_rect();
+            let (x, y) = (e.client_x() as f64 - r.left(), e.client_y() as f64 - r.top());
+            let hit = {
+                let sh = s.borrow();
+                scene::car_at(&sh.app, r.width(), r.height(), x, y)
+            };
+            if let Some(id) = hit {
+                act(&s, &format!("card:{id}"));
+            }
+        });
+        m.add_event_listener_with_callback("click", tap.as_ref().unchecked_ref())?;
+        tap.forget();
+    }
     // Dialog closed (Esc, backdrop, Close button).
     if let Some(dlg) = by_id("card") {
         let s = shell.clone();

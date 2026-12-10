@@ -598,4 +598,50 @@
   }
   @media (width < 520px) {
     .nav > .nav-dash { display: none; }
+
+}
+
+@layer components {
+  /* driver point of view: a full-screen modal over the map, 3D canvas underneath a compact HUD */
+  .pov {
+    position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+    margin: 0; padding: 0; border: 0; color: var(--white); background: #070a10; overflow: hidden; overscroll-behavior: contain;
   }
+  .pov::backdrop { background: rgb(4 6 10 / .85); overflow: hidden; overscroll-behavior: contain; }
+  .pov-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .pov-ui {
+    position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between;
+    padding: calc(.75rem + env(safe-area-inset-top)) calc(.75rem + env(safe-area-inset-right)) calc(.75rem + env(safe-area-inset-bottom)) calc(.75rem + env(safe-area-inset-left));
+  }
+  .pov-info, .pov-ctl { pointer-events: auto; }
+  .pov-info {
+    align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+    background: rgb(9 12 18 / .78); border: 1px solid var(--line); border-left: 4px solid var(--p, var(--cyan)); border-radius: 12px;
+    padding: .45rem .7rem; font-size: .9rem; backdrop-filter: blur(6px);
+  }
+  .pov-info .pos { font: 800 1.35rem/1 var(--font); font-variant-numeric: tabular-nums; }
+  .pov-info .flag { width: 1.4rem; height: auto; border-radius: 2px; }
+  .pov-info .code { font: 800 1.05rem/1 var(--font); letter-spacing: .03em; }
+  .pov-info .nm { color: var(--muted); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 12rem; }
+  .pov-info .stat { display: grid; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .pov-info .stat small { color: var(--muted); font-size: .62rem; font-weight: 700; letter-spacing: .06em; }
+  .pov-info .stat b { font-weight: 700; font-size: .9rem; }
+  .pov-info .st.ty { width: 1.4rem; height: 1.4rem; font-size: .68rem; }
+  .pov-info .pitnow { color: var(--orange); font-weight: 800; font-size: .75rem; letter-spacing: .06em; }
+  .pov-ctl { align-self: center; display: flex; gap: .5rem; }
+  .pov-btn {
+    min-width: 2.75rem; height: 2.75rem; padding: 0 .9rem; border-radius: 999px; border: 1px solid var(--line);
+    background: rgb(15 20 29 / .85); color: var(--white); font: 700 .95rem/1 var(--font); cursor: pointer; touch-action: manipulation;
+    backdrop-filter: blur(6px);
+  }
+  .pov-btn span { font-size: 1.4rem; line-height: 1; }
+  .pov-btn.pov-x span { font-size: 1rem; }
+  .pov-btn:hover { border-color: #3a4862; }
+  .pov-btn[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+  @media (width < 520px) {
+    .pov-info { font-size: .8rem; gap: .45rem; padding: .4rem .55rem; flex-wrap: nowrap; }
+    .pov-info .nm { display: none; }
+    .pov-info .pos { font-size: 1.15rem; }
+    .pov-info .stat b { font-size: .82rem; }
+  }
+}

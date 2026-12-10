@@ -11,8 +11,11 @@ pub mod fmt;
 pub mod iso;
 pub mod model;
 pub mod platform;
+pub mod pov;
 pub mod scene;
 pub mod view;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(target_arch = "wasm32")]
+mod web_pov;

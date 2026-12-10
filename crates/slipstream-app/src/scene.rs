@@ -146,6 +146,35 @@ pub fn draw_map_static(p: &mut dyn Painter, geom: &TrackGeom, mv: &MapView) {
     }
 }
 
+/// The driver under a tap on the race map at (x, y) in a `w × h` canvas, if one is within reach.
+pub fn car_at(app: &App, w: f64, h: f64, x: f64, y: f64) -> Option<String> {
+    let geom = app.track_geom()?;
+    let mv = MapView::new(geom, w, h);
+    let r = (w.min(h) / 70.0).clamp(5.0, 10.0);
+    let reach = (r + 14.0).powi(2);
+    let mut best: Option<(f64, String)> = None;
+    let mut try_one = |id: &str, frac: f64| {
+        let (cx, cy) = mv.car(geom, frac);
+        let d = (cx - x).powi(2) + (cy - r * 0.45 - y).powi(2);
+        if d <= reach && best.as_ref().map_or(true, |b| d < b.0) {
+            best = Some((d, id.to_string()));
+        }
+    };
+    match &app.game.sim {
+        Some(sim) => {
+            for c in sim.cars.iter().filter(|c| !c.out) {
+                try_one(&c.id, c.d / sim.lap_m.max(1.0));
+            }
+        }
+        None => {
+            for (k, e) in app.game.entrants.iter().take(24).enumerate() {
+                try_one(&e.id, (-(k as f64) * 9.0 - 6.0) / geom.track.len.max(1.0));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
 /// The race view's map: an isometric, elevation-aware track plus cars sitting on it.
 /// The map is fitted to the whole canvas (the full viewport). Overlays (header, HUD bar, drawers, lobby panel)
 /// float on top and never move or rescale it; it only changes on an actual viewport resize / orientation change.

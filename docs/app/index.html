@@ -77,6 +77,19 @@
     <div id="card-body"></div>
   </dialog>
 
+  <dialog id="pov" class="pov" aria-label="Driver view">
+    <canvas id="pov-gl" class="pov-gl" aria-hidden="true"></canvas>
+    <div class="pov-ui">
+      <div id="pov-info" class="pov-info"></div>
+      <div class="pov-ctl" role="toolbar" aria-label="Driver view controls">
+        <button type="button" class="pov-btn" data-act="pov:prev" aria-label="Previous driver" aria-keyshortcuts="ArrowLeft"><span aria-hidden="true">&#8249;</span></button>
+        <button type="button" class="pov-btn pov-cam" id="pov-cam" data-act="pov:cam" aria-pressed="false">Chase cam</button>
+        <button type="button" class="pov-btn" data-act="pov:next" aria-label="Next driver" aria-keyshortcuts="ArrowRight"><span aria-hidden="true">&#8250;</span></button>
+        <button type="button" class="pov-btn pov-x" data-act="pov:close" aria-label="Close driver view" autofocus><span aria-hidden="true">&#10005;</span></button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="acct-menu-slot"></div>
 
   <dialog id="podium" class="podium-dlg" closedby="none" aria-labelledby="podium-title">

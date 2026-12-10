@@ -457,6 +457,57 @@ pub fn podium(app: &App) -> String {
 }
 
 /// Big driver card (inside the `<dialog>`).
+/// Compact HUD over the driver point-of-view: position, flag, code, name, INT/GAP, tyre and lap.
+pub fn pov_info(app: &App) -> String {
+    let Some(id) = &app.selected else { return String::new() };
+    let rows = tower_rows(app);
+    let Some(r) = rows.iter().find(|r| &r.id == id) else { return String::new() };
+    let g = &app.game;
+    let car = g.sim.as_ref().and_then(|s| s.car_index(id).map(|i| (s, i)));
+    let number = match (car, g.entrant(id)) {
+        (Some((s, i)), _) => s.cars[i].livery.number,
+        (None, Some(e)) => e.livery.number,
+        _ => 0,
+    };
+    let mut s = format!(
+        "<span class=\"pos\">P{}</span>{}<b class=\"code\">{}</b><span class=\"nm\">{}</span>",
+        r.pos,
+        flag(&r.country, ""),
+        esc(&driver_code(&r.name)),
+        esc(&r.name)
+    );
+    match car {
+        Some((sim, i)) => {
+            let c = &sim.cars[i];
+            let (a, b) = if sim.qualifying { ("BEST", "GAP") } else { ("INT", "GAP") };
+            let _ = write!(s, "<span class=\"stat\"><small>{a}</small><b>{}</b></span><span class=\"stat\"><small>{b}</small><b>{}</b></span>", esc(&r.int), esc(&r.gap));
+            if let Some(t) = r.tyre {
+                let _ = write!(s, "<i class=\"st ty ty-{t}\" title=\"Tyre\">{t}</i>");
+            }
+            let _ = write!(s, "<span class=\"stat\"><small>LAP</small><b>{}/{}</b></span>", c.lap.min(sim.laps).max(1), sim.laps);
+            if r.pit {
+                s.push_str("<span class=\"pitnow\">PIT</span>");
+            }
+        }
+        None => {
+            let _ = write!(s, "<span class=\"stat\"><small>NO.</small><b>#{}</b></span><span class=\"stat\"><small>GRID</small><b>{}</b></span>", number, ordinal_grid(r.pos));
+        }
+    }
+    s
+}
+
+/// The selected driver's livery primary colour (accent stripe on the POV HUD).
+pub fn pov_color(app: &App) -> String {
+    let Some(id) = &app.selected else { return "#0edcf3".into() };
+    let g = &app.game;
+    let c = g.sim.as_ref().and_then(|s| s.car_index(id).map(|i| s.cars[i].livery.primary.clone())).or_else(|| g.entrant(id).map(|e| e.livery.primary.clone()));
+    col(c.as_deref().unwrap_or("#0edcf3")).to_string()
+}
+
+fn ordinal_grid(p: usize) -> String {
+    fmt::ordinal(p as u32)
+}
+
 pub fn big_card(app: &App) -> String {
     let Some(id) = &app.selected else { return String::new() };
     let g = &app.game;

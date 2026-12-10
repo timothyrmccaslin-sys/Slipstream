@@ -233,6 +233,8 @@ pub struct App {
     pub car_saved: Option<Livery>,
     pub car_status: String,
     pub selected: Option<String>,
+    /// Camera for the driver point-of-view (opened by selecting a driver).
+    pub pov_cam: crate::pov::CamMode,
     /// Bumped when the car form must be redrawn from `car_draft` (not on every keystroke).
     pub car_form_rev: u32,
     pub post_status: String,
@@ -305,6 +307,7 @@ impl App {
             car_saved: None,
             car_status: String::new(),
             selected: None,
+            pov_cam: crate::pov::CamMode::Onboard,
             car_form_rev: 0,
             post_status: String::new(),
             driver_draft: driver_of(&Livery::default_for("you"), ""),
@@ -361,6 +364,17 @@ impl App {
                 self.game.settings.channel = c;
             }
         }
+    }
+
+    /// Move the selection to the next / previous driver in tower order (wrapping).
+    pub fn step_selected(&mut self, by: i32) {
+        let ids: Vec<String> = crate::view::tower_rows(self).into_iter().map(|r| r.id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let at = self.selected.as_ref().and_then(|s| ids.iter().position(|i| i == s)).unwrap_or(0) as i32;
+        let n = ids.len() as i32;
+        self.selected = Some(ids[(at + by).rem_euclid(n) as usize].clone());
     }
 
     pub fn track_geom(&self) -> Option<&TrackGeom> {
@@ -755,7 +769,15 @@ impl App {
                     store.set(DRIVERS_KEY, "0");
                 }
             }
-            "card:close" => self.selected = None,
+            "card:close" | "pov:close" => self.selected = None,
+            "pov:cam" => {
+                self.pov_cam = match self.pov_cam {
+                    crate::pov::CamMode::Onboard => crate::pov::CamMode::Chase,
+                    crate::pov::CamMode::Chase => crate::pov::CamMode::Onboard,
+                }
+            }
+            "pov:next" => self.step_selected(1),
+            "pov:prev" => self.step_selected(-1),
             "car:save" => match self.car_draft.clone().validate() {
                 Ok(l) if self.session.is_some() => {
                     self.car_status = "Saving…".into();
