@@ -58,7 +58,8 @@ pub fn nav(app: &App) -> String {
     };
     let mut s = String::new();
     if app.session.is_some() {
-        s.push_str(&b("nav:dashboard", View::Dashboard, "Dashboard", "Home"));
+        // Also in the account menu; hidden on phones so the nav fits without sideways scrolling.
+        s.push_str(&b("nav:dashboard", View::Dashboard, "Dashboard", "Home").replacen("<button ", "<button class=\"nav-dash\" ", 1));
     }
     if app.gated() {
         s.push_str(&b("nav:buy", View::Buy, "Buy", "Buy"));
@@ -69,11 +70,44 @@ pub fn nav(app: &App) -> String {
     s.push_str(&b("nav:car", View::Car, "My Car", "Car"));
     s.push_str(&b("nav:driver", View::Driver, "My Driver", "Driver"));
     match &app.session {
-        Some(se) => {
-            let _ = write!(s, "<span class=\"who\">{}</span>", esc(&se.name));
-        }
+        Some(se) => s.push_str(&account_menu(&se.name)),
         None => s.push_str(&btn("signin", "Sign in", "ghost small")),
     }
+    s
+}
+
+
+/// The account popover menu. Rendered at the end of `<body>`, not inside the header: the header's
+/// backdrop-filter makes it the containing block for fixed-position descendants, which would offset an
+/// anchored popover. `popovertarget` on the button still links and anchors it by id.
+pub fn account_menu_panel(app: &App) -> String {
+    let Some(se) = &app.session else { return String::new() };
+    let name = &se.name;
+    let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    let item = |act: &str, label: &str, cls: &str| {
+        format!("<button type=\"button\" role=\"menuitem\" tabindex=\"-1\" class=\"am-item {cls}\" data-act=\"{act}\">{label}</button>")
+    };
+    let mut s = String::new();
+    s.push_str("<div id=\"acct-menu\" class=\"acct-menu\" popover=\"auto\" role=\"menu\" aria-labelledby=\"acct-btn\">");
+    let _ = write!(s, "<p class=\"am-head\"><span class=\"acct-av\" aria-hidden=\"true\">{}</span><span class=\"am-who\">{}</span></p><hr aria-hidden=\"true\">", esc(&initial), esc(name));
+    s.push_str(&item("nav:dashboard", "Dashboard", ""));
+    s.push_str(&item("nav:driver", "My Driver", ""));
+    s.push_str("<hr aria-hidden=\"true\">");
+    s.push_str(&item("signout", "Sign out", "am-out"));
+    s.push_str("</div>");
+    s
+}
+
+/// Account button (avatar initial + Twitch name) and its popover menu: Dashboard, My Driver, Sign out.
+/// The menu sits right after its trigger; `popovertarget` makes the button its implicit anchor.
+fn account_menu(name: &str) -> String {
+    let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    let mut s = format!(
+        "<button type=\"button\" id=\"acct-btn\" class=\"acct\" popovertarget=\"acct-menu\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-label=\"Account: {}\"><span class=\"acct-av\" aria-hidden=\"true\">{}</span><span class=\"acct-name\">{}</span><svg class=\"acct-caret\" viewBox=\"0 0 10 6\" width=\"10\" height=\"6\" aria-hidden=\"true\"><path d=\"M1 1l4 4 4-4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg></button>",
+        esc(name),
+        esc(&initial),
+        esc(name)
+    );
     s
 }
 

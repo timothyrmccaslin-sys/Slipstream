@@ -224,6 +224,7 @@ async fn boot() -> Result<(), JsValue> {
         irc_gen: 0,
     }));
     wire_events(&shell)?;
+    wire_account_menu()?;
     sync_irc(&shell);
     if let Some(b) = by_id("boot") {
         b.remove();
@@ -451,6 +452,8 @@ fn update_dom(sh: &mut Shell) {
     show("view-buy", v == View::Buy);
     let nav = view::nav(&sh.app);
     set_html(sh, "nav", nav);
+    let am = view::account_menu_panel(&sh.app);
+    set_html(sh, "acct-menu-slot", am);
     if v == View::Race {
         let (h, c, p) = (view::hud(&sh.app), view::commands(&sh.app), view::panel(&sh.app));
         set_html(sh, "hud", h);
@@ -736,6 +739,135 @@ fn act(shell: &S, a: &str) {
     if let Some(u) = nav {
         let _ = win().location().assign(&u);
     }
+}
+
+// ---- Account menu (popover anchored to the account button) ---------------------------------------------------
+
+fn acct_menu() -> Option<HtmlElement> {
+    by_id("acct-menu").and_then(|e| e.dyn_into::<HtmlElement>().ok())
+}
+
+fn call0(el: &Element, name: &str) -> JsValue {
+    match js_sys::Reflect::get(el, &JsValue::from_str(name)).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok()) {
+        Some(f) => f.call0(el).unwrap_or(JsValue::UNDEFINED),
+        None => JsValue::UNDEFINED,
+    }
+}
+
+fn acct_items(menu: &Element) -> Vec<HtmlElement> {
+    let Ok(list) = menu.query_selector_all("[role='menuitem']") else { return vec![] };
+    (0..list.length()).filter_map(|i| list.item(i).and_then(|n| n.dyn_into::<HtmlElement>().ok())).collect()
+}
+
+fn focus_el(el: Option<Element>) {
+    if let Some(h) = el.and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+        let _ = h.focus();
+    }
+}
+
+thread_local! {
+    /// Set while a keyboard-initiated open should move focus into the menu on `toggle`.
+    static ACCT_ENTER: std::cell::Cell<i8> = const { std::cell::Cell::new(0) };
+}
+
+/// Browsers without CSS anchor positioning centre a popover: put it under the button, right-aligned, inside the viewport.
+fn acct_fallback_position() {
+    if win().match_media("(position-area: block-end)").ok().flatten().is_some_and(|m| m.matches()) {
+        return;
+    }
+    let (Some(btn), Some(menu)) = (by_id("acct-btn"), acct_menu()) else { return };
+    let b = btn.get_bounding_client_rect();
+    let m = menu.get_bounding_client_rect();
+    let vw = win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let left = (b.right() - m.width()).max(8.0).min((vw - m.width() - 8.0).max(8.0));
+    let st = menu.style();
+    let _ = st.set_property("position", "fixed");
+    let _ = st.set_property("inset", "auto");
+    let _ = st.set_property("margin", "0");
+    let _ = st.set_property("left", &format!("{left:.1}px"));
+    let _ = st.set_property("top", &format!("{:.1}px", b.bottom() + 6.0));
+}
+
+fn wire_account_menu() -> Result<(), JsValue> {
+    let d = doc();
+    // ArrowDown / ArrowUp on the account button open the menu and enter it.
+    let kd = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+        let Some(t) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
+        let key = e.key();
+        if t.id() == "acct-btn" {
+            if key == "ArrowDown" || key == "ArrowUp" {
+                e.prevent_default();
+                ACCT_ENTER.with(|c| c.set(if key == "ArrowUp" { -1 } else { 1 }));
+                if let Some(m) = acct_menu() {
+                    if !m.matches(":popover-open").unwrap_or(false) {
+                        call0(&m, "showPopover");
+                    } else {
+                        let items = acct_items(&m);
+                        focus_el(if key == "ArrowUp" { items.last() } else { items.first() }.cloned().map(Into::into));
+                        ACCT_ENTER.with(|c| c.set(0));
+                    }
+                }
+            }
+            return;
+        }
+        let Some(menu) = t.closest("#acct-menu").ok().flatten() else { return };
+        let items = acct_items(&menu);
+        if items.is_empty() {
+            return;
+        }
+        let cur = items.iter().position(|i| i.is_same_node(Some(&t))).unwrap_or(0);
+        let next = match key.as_str() {
+            "ArrowDown" => (cur + 1) % items.len(),
+            "ArrowUp" => (cur + items.len() - 1) % items.len(),
+            "Home" => 0,
+            "End" => items.len() - 1,
+            "Tab" => {
+                call0(&menu, "hidePopover");
+                return;
+            }
+            _ => return,
+        };
+        e.prevent_default();
+        let _ = items[next].focus();
+    });
+    d.add_event_listener_with_callback("keydown", kd.as_ref().unchecked_ref())?;
+    kd.forget();
+
+    // `toggle`: keep aria-expanded in sync, position the fallback, move focus in on keyboard opens.
+    let tg = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        let Some(t) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
+        if t.id() != "acct-menu" {
+            return;
+        }
+        let open = js_sys::Reflect::get(&e, &JsValue::from_str("newState")).ok().and_then(|v| v.as_string()).as_deref() == Some("open");
+        if let Some(b) = by_id("acct-btn") {
+            let _ = b.set_attribute("aria-expanded", if open { "true" } else { "false" });
+        }
+        if open {
+            acct_fallback_position();
+            let enter = ACCT_ENTER.with(|c| c.replace(0));
+            if enter != 0 {
+                let items = acct_items(&t);
+                focus_el(if enter < 0 { items.last() } else { items.first() }.cloned().map(Into::into));
+            }
+        }
+    });
+    // `toggle` does not bubble: listen in the capture phase.
+    d.add_event_listener_with_callback_and_bool("toggle", tg.as_ref().unchecked_ref(), true)?;
+    tg.forget();
+
+    // Choosing an item closes the menu; the delegated [data-act] handler then runs the action.
+    let cl = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |e: web_sys::MouseEvent| {
+        let Some(t) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
+        if t.closest("#acct-menu [role='menuitem']").ok().flatten().is_some() {
+            if let Some(m) = acct_menu() {
+                call0(&m, "hidePopover");
+            }
+        }
+    });
+    d.add_event_listener_with_callback("click", cl.as_ref().unchecked_ref())?;
+    cl.forget();
+    Ok(())
 }
 
 fn wire_events(shell: &S) -> Result<(), JsValue> {
