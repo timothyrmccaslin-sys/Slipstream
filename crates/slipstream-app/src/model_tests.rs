@@ -92,9 +92,14 @@ fn bots_only_race_reaches_results_and_asks_to_sign_in() {
         }
     }
     assert_eq!(a.game.phase, Phase::Results);
-    let html = view::panel(&a);
-    assert!(html.contains("Results"));
-    assert!(html.contains("<table"));
+    assert!(view::panel(&a).is_empty(), "results are no longer in the floating panel");
+    let html = view::podium(&a);
+    assert!(html.contains("Race results"));
+    assert!(html.contains("New lobby"));
+    let r = a.game.results.as_ref().unwrap();
+    let scored = r.rows.iter().filter(|row| slipstream_core::scoring::points_for(row.pos as u32, !row.out) > 0).count();
+    assert_eq!(html.matches("class=\"pd-slot p").count(), 3, "three podium slots, empty ones reserved");
+    assert_eq!(html.matches("<li style=").count(), scored.saturating_sub(3.min(scored)), "only P4+ points finishers listed");
     assert!(a.post_status.contains("channel owner"));
     assert!(a.take_requests().iter().all(|(r, _)| !matches!(r, Req::PostResults(..))));
 }

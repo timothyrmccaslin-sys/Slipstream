@@ -342,56 +342,84 @@ pub fn panel(app: &App) -> String {
             let _ = write!(s, "{}<span class=\"muted\">Continues in {}s</span></div>", btn("heat:next", label, "primary"), g.heat_left_s.ceil().max(0.0));
             s
         }
-        Phase::Results => results(app),
+        // Results are the full-screen podium overlay (`podium`), not the floating panel.
+        Phase::Results => String::new(),
         _ => String::new(),
     }
 }
 
-fn results(app: &App) -> String {
+/// Full-screen finish overlay (a modal `<dialog>` in the top layer, above the map, drawers, HUD and nav):
+/// the podium (P1–P3) and the other points finishers (P4–P10), with the result actions pinned at the bottom.
+pub fn podium(app: &App) -> String {
     let g = &app.game;
     let Some(r) = &g.results else { return String::new() };
-    let mut s = format!("<h2>Results · {}</h2>", esc(&r.track_name));
+    let mut s = format!(
+        "<header class=\"pd-head\"><p class=\"pd-kicker\">{}</p><h2 id=\"podium-title\">{}</h2></header>",
+        if r.no_race.is_some() { "No race" } else { "Race results" },
+        esc(&r.track_name)
+    );
+    s.push_str("<div class=\"pd-scroll\">");
     if let Some(n) = &r.no_race {
         let _ = write!(s, "<p class=\"lede\">{}</p>", esc(n));
     } else {
-        s.push_str("<table class=\"res\"><thead><tr><th>Pos</th><th>Driver</th><th>Time</th><th>Best</th><th>Pits</th><th>Pts</th></tr></thead><tbody>");
-        let win_t = r.rows.first().and_then(|w| w.time);
-        for (row, liv) in r.rows.iter().zip(&r.liveries) {
-            let time = if row.out {
-                "DNF".to_string()
-            } else {
-                match (row.time, win_t, row.pos) {
-                    (Some(t), _, 1) => fmt::race_time(t),
-                    (Some(t), Some(w), _) => fmt::gap(t - w),
-                    _ => format!("{} laps", row.laps),
+        let pts = |row: &slipstream_core::sim::RaceResult| slipstream_core::scoring::points_for(row.pos as u32, !row.out);
+        let scored: Vec<_> = r.rows.iter().zip(&r.liveries).filter(|(row, _)| pts(row) > 0).collect();
+        // Visual order 2 · 1 · 3 (P1 in the middle, tallest step).
+        s.push_str("<ol class=\"podium\" aria-label=\"Podium\">");
+        for slot in [2usize, 1, 3] {
+            match scored.iter().find(|(row, _)| row.pos == slot) {
+                Some((row, liv)) => {
+                    let _ = write!(
+                        s,
+                        "<li class=\"pd-slot p{slot}\" style=\"--p:{};--s:{}\"><span class=\"pd-pos\">{slot}</span>{}<span class=\"pd-code\">{}</span><span class=\"pd-name\" title=\"{}\">{}{}</span><span class=\"pd-step\"><span class=\"pd-pts\">{}</span><span class=\"pd-pts-lbl\">PTS</span></span></li>",
+                        col(&liv.primary),
+                        col(&liv.secondary),
+                        flag(&row.country, ""),
+                        esc(&driver_code(&row.name)),
+                        esc(&row.name),
+                        esc(&row.name),
+                        if row.bot { " <i class=\"st\">BOT</i>" } else { "" },
+                        pts(row)
+                    );
                 }
-            };
-            let pts = slipstream_core::scoring::points_for(row.pos as u32, !row.out);
-            let _ = write!(
-                s,
-                "<tr><td>{}</td><td><span class=\"drv\">{}{}{}</span></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                row.pos,
-                badge(&row.name, liv, "sm"),
-                esc(&row.name),
-                if row.bot { " <i class=\"st\">BOT</i>" } else { "" },
-                esc(&time),
-                row.best.map(fmt::lap_time).unwrap_or_else(|| "—".into()),
-                row.pits,
-                if pts > 0 { pts.to_string() } else { String::new() }
-            );
+                None => {
+                    let _ = write!(s, "<li class=\"pd-slot p{slot} empty\" aria-hidden=\"true\"><span class=\"pd-pos\">{slot}</span><span class=\"pd-step\"></span></li>");
+                }
+            }
         }
-        s.push_str("</tbody></table>");
+        s.push_str("</ol>");
+        let rest: Vec<_> = scored.iter().filter(|(row, _)| row.pos > 3).collect();
+        if !rest.is_empty() {
+            s.push_str("<ol class=\"pd-list\" aria-label=\"Points finishers\">");
+            for (row, liv) in rest {
+                let _ = write!(
+                    s,
+                    "<li style=\"--p:{};--s:{}\"><span class=\"pd-l-pos\">{}</span>{}<span class=\"pd-l-code\">{}</span><span class=\"pd-l-name\">{}{}</span><span class=\"pd-l-pts\">{}<small> PTS</small></span></li>",
+                    col(&liv.primary),
+                    col(&liv.secondary),
+                    row.pos,
+                    flag(&row.country, ""),
+                    esc(&driver_code(&row.name)),
+                    esc(&row.name),
+                    if row.bot { " <i class=\"st\">BOT</i>" } else { "" },
+                    pts(row)
+                );
+            }
+            s.push_str("</ol>");
+        }
     }
+    s.push_str("</div>");
+    s.push_str("<footer class=\"pd-actions\">");
     if !app.post_status.is_empty() {
-        let _ = write!(s, "<p class=\"muted\" role=\"status\">{}</p>", esc(&app.post_status));
+        let _ = write!(s, "<p class=\"muted pd-status\" role=\"status\">{}</p>", esc(&app.post_status));
     }
     s.push_str("<div class=\"row\">");
     s.push_str(&btn("results:new", "New lobby", "primary"));
     if g.auto.pending() {
-        let _ = write!(s, "{}<span class=\"muted\">Auto: next lobby in {}s</span>", btn("results:skip", "Skip wait", "ghost"), g.auto.left);
+        let _ = write!(s, "{}<span class=\"muted pd-auto\">Auto: next lobby in {}s</span>", btn("results:skip", "Skip wait", "ghost"), g.auto.left);
     }
     s.push_str(&btn("nav:leaderboard", "Leaderboard", "ghost"));
-    s.push_str("</div>");
+    s.push_str("</div></footer>");
     s
 }
 

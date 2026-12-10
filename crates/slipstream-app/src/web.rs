@@ -559,6 +559,22 @@ fn update_dom(sh: &mut Shell) {
             dlg.close();
         }
     }
+    // finish overlay: a modal <dialog> in the top layer while the race view shows its results
+    if let Some(dlg) = by_id("podium").and_then(|e| e.dyn_into::<HtmlDialogElement>().ok()) {
+        let want = sh.app.view == View::Race && sh.app.game.phase == slipstream_core::game::Phase::Results;
+        if want {
+            let body = view::podium(&sh.app);
+            set_html(sh, "podium-body", body);
+            if !dlg.open() {
+                let _ = dlg.show_modal();
+                if let Some(b) = by_id("podium-body").and_then(|e| e.query_selector("[data-act='results:new']").ok().flatten()).and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+                    let _ = b.focus();
+                }
+            }
+        } else if dlg.open() {
+            dlg.close();
+        }
+    }
     if sh.app.url_dirty {
         sh.app.url_dirty = false;
         if let Ok(search) = win().location().search() {
@@ -821,6 +837,13 @@ fn wire_events(shell: &S) -> Result<(), JsValue> {
         });
         dlg.add_event_listener_with_callback("click", backdrop.as_ref().unchecked_ref())?;
         backdrop.forget();
+    }
+    // The finish overlay stays until one of its actions is used: no Esc / back-gesture dismissal
+    // (`closedby="none"` where supported; this covers the rest).
+    if let Some(dlg) = by_id("podium") {
+        let cancel = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| e.prevent_default());
+        dlg.add_event_listener_with_callback("cancel", cancel.as_ref().unchecked_ref())?;
+        cancel.forget();
     }
     Ok(())
 }

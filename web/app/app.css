@@ -444,3 +444,94 @@
   .race-top .hud-stat span { font-size: .6rem; }
   .race-top .hud-fc { display: none; }
 }
+
+  /* finish overlay: full-screen modal <dialog> in the top layer (podium + points finishers) */
+  dialog:modal { overscroll-behavior: contain; }
+  dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+  .podium-dlg {
+    position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+    margin: 0; padding: 0; border: 0; color: var(--white);
+    background: radial-gradient(120% 80% at 50% 0%, #142033 0%, var(--bg-2) 45%, var(--bg) 100%);
+    opacity: 0; translate: 0 1.5rem;
+    transition-property: opacity, translate, display, overlay;
+    transition-duration: .18s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+  .podium-dlg[open] { opacity: 1; translate: 0 0; }
+  @starting-style { .podium-dlg[open] { opacity: 0; translate: 0 1.5rem; } }
+  .podium-dlg::backdrop { background: rgb(4 6 10 / .85); opacity: 0; transition: opacity .18s ease-out, display .18s allow-discrete, overlay .18s allow-discrete; }
+  .podium-dlg[open]::backdrop { opacity: 1; }
+  @starting-style { .podium-dlg[open]::backdrop { opacity: 0; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .podium-dlg { transition-duration: .32s; }
+    .podium-dlg::backdrop { transition-duration: .32s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .podium-dlg { translate: none; }
+    @starting-style { .podium-dlg[open] { translate: none; } }
+  }
+  .podium-body {
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%;
+    padding: calc(.9rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) calc(.75rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+    font-variant-numeric: tabular-nums;
+  }
+  .pd-head { text-align: center; padding-block: .2rem .6rem; }
+  .pd-kicker { color: var(--cyan); font-weight: 800; text-transform: uppercase; letter-spacing: .18em; font-size: .8rem; }
+  .pd-head h2 { font-size: clamp(1.3rem, 3.2vw, 2.2rem); font-weight: 800; line-height: 1.15; text-wrap: balance; }
+  .pd-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; align-content: center; justify-items: center; gap: clamp(.6rem, 2vh, 1.4rem); padding-block: .25rem; }
+  .podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: clamp(.35rem, 1.5vw, 1rem); width: min(100%, 40rem); }
+  .pd-slot {
+    --step-h: 3.2rem; --step-c: #2a3344;
+    display: grid; justify-items: center; align-content: end; gap: .25rem; min-width: 0; text-align: center;
+    padding: .6rem .3rem 0; border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .pd-slot.p1 { --step-h: 5rem; --step-c: #d4a72c; order: 0; }
+  .pd-slot.p2 { --step-c: #9aa6b8; }
+  .pd-slot.p3 { --step-c: #b8733a; }
+  .pd-pos {
+    width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 1rem;
+    background: var(--step-c); color: #0b0e14; border: 2px solid var(--p, transparent);
+  }
+  .pd-slot.p1 .pd-pos { width: 2.5rem; height: 2.5rem; font-size: 1.25rem; }
+  .pd-slot .flag { width: 2rem; height: 1.5rem; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(255 255 255 / .15); }
+  .pd-slot.p1 .flag { width: 2.6rem; height: 1.95rem; }
+  .pd-code { font-weight: 900; font-size: clamp(1.2rem, 4vw, 1.9rem); letter-spacing: .04em; line-height: 1; }
+  .pd-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 600; font-size: clamp(.75rem, 2.2vw, .95rem); padding-inline: .2rem; }
+  .pd-step {
+    width: 100%; height: var(--step-h); margin-top: .35rem; display: grid; align-content: center; justify-items: center;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--p, #2a3344) 70%, #0b0e14) 0%, color-mix(in srgb, var(--p, #2a3344) 35%, #0b0e14) 100%);
+    border-top: 4px solid var(--step-c); border-radius: 8px 8px 0 0;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / .06);
+  }
+  .pd-pts { font-weight: 900; font-size: clamp(1.3rem, 4vw, 2rem); line-height: 1; color: var(--white); }
+  .pd-pts-lbl { font-size: .65rem; font-weight: 800; letter-spacing: .14em; color: rgb(254 254 254 / .75); }
+  .pd-slot.empty .pd-step { background: transparent; border-top-color: var(--line); box-shadow: none; }
+  .pd-slot.empty .pd-pos { opacity: .35; }
+  .pd-list { display: grid; gap: 4px; width: min(100%, 34rem); }
+  .pd-list li {
+    display: grid; grid-template-columns: 2rem 1.6rem 3.2rem minmax(0, 1fr) 4.2rem; align-items: center; gap: .5rem;
+    height: 2.4rem; padding-inline: .6rem; border-radius: 8px;
+    background: var(--bg-3); border: 1px solid var(--line); border-left: 4px solid var(--p, var(--line));
+  }
+  .pd-list .flag { width: 1.5rem; height: 1.125rem; object-fit: cover; border-radius: 2px; }
+  .pd-l-pos { text-align: end; font-weight: 900; color: var(--muted); }
+  .pd-l-code { font-weight: 900; letter-spacing: .04em; }
+  .pd-l-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 600; }
+  .pd-l-pts { text-align: end; font-weight: 900; }
+  .pd-l-pts small { font-size: .65rem; font-weight: 800; letter-spacing: .1em; color: var(--muted); }
+  .pd-actions {
+    display: grid; justify-items: center; gap: .45rem; padding-top: .7rem; border-top: 1px solid var(--line); margin-top: .4rem;
+  }
+  .pd-actions .row { justify-content: center; }
+  .pd-status, .pd-auto { font-size: .85rem; text-align: center; }
+  @media (height < 560px) and (orientation: landscape) {
+    /* short landscape: podium and the points list side by side */
+    .pd-scroll { grid-auto-flow: column; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; }
+    .podium { width: 100%; max-width: 32rem; }
+    .pd-slot { --step-h: 2.4rem; }
+    .pd-slot.p1 { --step-h: 3.6rem; }
+  }
+  @media (width < 380px) {
+    .pd-list li { grid-template-columns: 1.6rem 1.5rem 2.8rem minmax(0, 1fr) 3.6rem; gap: .35rem; padding-inline: .4rem; }
+  }
