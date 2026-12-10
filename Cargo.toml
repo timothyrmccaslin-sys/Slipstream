@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/f1dash-core", "crates/slipstream-core"]
+members = ["crates/f1dash-core", "crates/slipstream-core", "crates/slipstream-worker", "crates/slipstream-app"]
 resolver = "2"
 
 [profile.release]

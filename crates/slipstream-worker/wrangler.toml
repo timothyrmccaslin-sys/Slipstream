@@ -1,0 +1,18 @@
+# Reference config (deployed through the Cloudflare API; `wrangler deploy` also works with this file).
+name = "slipstream-api"
+main = "build/index.js"
+compatibility_date = "2026-11-01"
+
+[build]
+command = "worker-build --release"
+
+[vars]
+BROADCASTER_LOGIN = "thir13n"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "slipstream"
+database_id = "d2e66c21-11a1-49e2-85b2-50df91e713f1"
+migrations_dir = "migrations"
+
+# Secrets (never committed): SESSION_KEY, TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET
