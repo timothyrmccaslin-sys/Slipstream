@@ -252,9 +252,15 @@
     position: relative; z-index: 6;
     width: var(--drawer-w); min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch; scrollbar-width: thin;
-    background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    /* drawer bodies: 9% tint so the map shows through; blur kept */
+    background: rgb(9 12 18 / .09); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     padding: .6rem .6rem calc(.8rem + env(safe-area-inset-bottom));
+    text-shadow: 0 1px 2px rgb(0 0 0 / .85), 0 0 6px rgb(0 0 0 / .6);
   }
+  /* driver rows in the drawer: mostly see-through, but a touch darker so hover/selected edges read */
+  .drawer .card { background: rgb(15 20 29 / .38); }
+  .drawer .card:hover { background: rgb(22 29 41 / .6); border-color: #4a5a78; }
+  .drawer .card.sel { background: rgb(14 211 243 / .16); border-color: var(--cyan); }
   .drawer-left .drawer-body { border-right: 1px solid rgb(35 44 59 / .8); }
   .drawer-right .drawer-body { border-left: 1px solid rgb(35 44 59 / .8); }
   /* the drivers list scrolls on its own, under a fixed drawer heading */
