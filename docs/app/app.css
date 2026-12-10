@@ -52,7 +52,7 @@
     height: 100dvh; overflow: hidden; position: fixed; inset: 0; width: 100%;
     --tab-w: 2.6rem;
     --drawer-w: min(21rem, calc((100vw - var(--tab-w) * 2) * 0.44), calc(100vw - var(--tab-w) * 2 - 3.5rem));
-    --glass: rgb(9 12 18 / .82);
+    --glass: rgb(9 12 18 / .9);
   }
   .top {
     position: absolute; inset: 0 0 auto 0; z-index: 8;
@@ -105,19 +105,17 @@
   /* overlays on the map: shifted clear of whichever drawer is open */
   .cmds {
     position: absolute; z-index: 3; top: calc(var(--top-h, 3.4rem) + .7rem);
-    left: calc(var(--left-inset, var(--tab-w)) + .8rem);
+    left: calc(var(--tab-w) + .8rem + env(safe-area-inset-left));
     display: grid; gap: 0; pointer-events: none;
     font: 700 .95rem/1.35 var(--font); color: var(--white); text-shadow: 0 1px 2px #000;
-    transition: left .25s ease;
   }
   .cmds .off { color: var(--muted); font-weight: 400; font-size: .8rem; }
   .hud {
     position: absolute; z-index: 3; top: calc(var(--top-h, 3.4rem) + .6rem);
-    right: calc(var(--right-inset, var(--tab-w)) + .8rem);
-    left: calc(var(--left-inset, var(--tab-w)) + 5.5rem);
+    left: calc(max(var(--left-inset, var(--tab-w)), var(--tab-w) + 4.2rem) + .6rem); right: calc(var(--right-inset, var(--tab-w)) + .8rem);
+    transition: left .25s ease, right .25s ease;
     display: flex; flex-wrap: wrap; gap: .4rem .9rem;
     justify-content: flex-end; align-items: flex-start; pointer-events: none; text-shadow: 0 1px 2px #000;
-    transition: left .25s ease, right .25s ease;
   }
   .hud-track { display: grid; text-align: end; margin-inline-start: auto; }
   .hud-track b { font-weight: 800; }
@@ -155,8 +153,8 @@
   /* panels */
   /* lobby / heat card / results float over the bottom of the map, between the drawers */
   .panel {
-    position: absolute; z-index: 4;
-    left: calc(var(--left-inset, var(--tab-w)) + .75rem); right: calc(var(--right-inset, var(--tab-w)) + .75rem);
+    position: absolute; z-index: 7;
+    left: calc(var(--tab-w) + .75rem + env(safe-area-inset-left)); right: calc(var(--tab-w) + .75rem + env(safe-area-inset-right));
     bottom: calc(.75rem + env(safe-area-inset-bottom));
     margin-inline: auto; width: auto; max-width: 44rem; max-height: min(58dvh, 34rem); overflow: auto; overscroll-behavior: contain;
     background: var(--glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
@@ -257,7 +255,7 @@
   .drawer-right .drawer-body { border-left: 1px solid rgb(35 44 59 / .8); }
   /* the drivers list scrolls on its own, under a fixed drawer heading */
   .drawer-left .drawer-body { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
-  .drawer-left .tower { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; min-height: 0; padding-bottom: .25rem; }
+  .drawer-left .tower { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; min-height: 0; padding-bottom: calc(.25rem + var(--panel-overlap, 0px)); }
   .drawer-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: .1rem .3rem .5rem; }
   .drawer-tab {
     width: var(--tab-w); flex: none; align-self: center; min-height: 7.5rem;
@@ -277,9 +275,14 @@
   .unread { background: var(--red); color: var(--white); border-radius: 999px; font-size: .72rem; min-width: 1.3rem; padding: .05rem .4rem; text-align: center; writing-mode: horizontal-tb; }
   .chat-body { display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
   .chat-status { color: var(--muted); font-size: .78rem; padding: .1rem .3rem .5rem; }
-  .chat-list { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; min-height: 0; padding: .2rem .3rem .5rem; display: grid; align-content: start; gap: .25rem; font-size: .88rem; overflow-wrap: anywhere; }
+  .chat-list { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; min-height: 0; padding: .2rem .3rem calc(.5rem + var(--panel-overlap, 0px)); display: grid; align-content: start; gap: .25rem; font-size: .88rem; overflow-wrap: anywhere; }
   .chat-list b { font-weight: 700; }
 
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 }
 
+
+/* Under 900 px (phones, portrait tablets) only one drawer opens at a time, so it may use most of the width. */
+@media (width < 900px) {
+  body { --drawer-w: calc(100vw - var(--tab-w) * 2 - 3.5rem); }
+}

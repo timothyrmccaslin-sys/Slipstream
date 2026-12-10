@@ -181,7 +181,7 @@ pub struct App {
     pub url_dirty: bool,
     /// Left drawer (drivers / standings) open.
     pub drivers_open: bool,
-    /// Narrow screens (phones, portrait tablets under 700 px): opening one drawer closes the other so they don't overlap.
+    /// Narrow screens (under 900 px wide: phones, portrait tablets): opening one drawer closes the other so they don't overlap.
     pub narrow: bool,
 }
 
@@ -298,7 +298,7 @@ impl App {
             Some("0") => false,
             _ => d,
         };
-        self.narrow = width < 700.0;
+        self.narrow = width < 900.0;
         self.drivers_open = pick(DRIVERS_KEY);
         self.unread.set_open(pick(CHAT_KEY));
         if self.narrow && self.drivers_open && self.unread.open {

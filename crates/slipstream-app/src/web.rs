@@ -240,7 +240,9 @@ fn set_drawer(drawer: &str, tab: &str, body: &str, open: bool) {
     }
     // closed drawer content is not reachable by keyboard or screen readers
     if let Some(b) = by_id(body) {
-        let _ = b.toggle_attribute_with_force("inert", !open);
+        if b.has_attribute("inert") == open {
+            let _ = b.toggle_attribute_with_force("inert", !open);
+        }
     }
 }
 
@@ -427,12 +429,19 @@ fn set_var(name: &str, px: f64) {
     }
 }
 
+thread_local! {
+    static NARROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A press on a driver row: (card action, x, y). Resolved on pointerup so a swipe can scroll the list.
+    static CARD_PRESS: std::cell::RefCell<Option<(String, i32, i32)>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Header height and how far the drawers (or their tab handles) reach in from each side, as CSS variables, so the
 /// HUD, command list, lobby panel and pages stay clear of them. Transitions move the overlays along with the drawers.
 fn layout_vars() {
     let top = rect("top").map_or(0.0, |r| r.bottom());
     set_var("--top-h", top);
     let vw = win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    NARROW.with(|n| n.set(vw < 900.0));
     let left = match (by_id("drivers"), rect("drivers-body")) {
         (Some(d), Some(r)) if !d.has_attribute("hidden") => {
             if d.get_attribute("data-open").as_deref() == Some("true") { r.width() } else { 0.0 }
@@ -450,16 +459,28 @@ fn layout_vars() {
     let _ = vw;
     set_var("--left-inset", left + dtab);
     set_var("--right-inset", right + tab);
+    // The lobby / results panel sits above the drawers at the bottom, on narrow screens it covers their lower part.
+    // Pad the drawer lists by that overlap so every row can be scrolled up into view.
+    let overlap = match (rect("panel"), rect("drivers-body").or_else(|| rect("chat-body"))) {
+        (Some(pr), Some(db)) => (db.bottom() - pr.top() + 8.0).max(0.0),
+        _ => 0.0,
+    };
+    set_var("--panel-overlap", overlap);
 }
 
-/// What covers the map canvas, for fitting the track into the visible area.
+/// What covers the map canvas, for fitting the track into the visible area. Drawers cover their side; the lobby /
+/// results panel covers the bottom only when it leaves enough room above it.
 fn map_insets(app: &App) -> scene::Insets {
     let top = rect("top").map_or(0.0, |r| r.bottom());
+    let vh = win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0);
     let tab_r = rect("chat-toggle").map_or(41.6, |r| r.width());
     let tab_l = rect("drivers-toggle").map_or(41.6, |r| r.width());
     let left = tab_l + if app.drivers_open { rect("drivers-body").map_or(0.0, |r| r.width()) } else { 0.0 };
     let right = tab_r + if app.unread.open { rect("chat-body").map_or(0.0, |r| r.width()) } else { 0.0 };
-    let bottom = rect("panel").map_or(0.0, |r| r.height() + 12.0);
+    let bottom = rect("panel").map_or(0.0, |r| {
+        let cover = vh - r.top() + 12.0;
+        if vh - top - cover >= vh * 0.45 { cover } else { 0.0 }
+    });
     scene::Insets { left, top, right, bottom }
 }
 
@@ -503,6 +524,7 @@ fn act(shell: &S, a: &str) {
     let nav = {
         let mut sh = shell.borrow_mut();
         let sh = &mut *sh;
+        sh.app.narrow = NARROW.with(|n| n.get());
         let r = sh.app.act(a, &sh.store, &here);
         sh.last_dom = -1e9;
         r
@@ -524,7 +546,12 @@ fn wire_events(shell: &S) -> Result<(), JsValue> {
             return;
         }
         if a.starts_with("card:") && e.type_() == "pointerdown" {
-            e.prevent_default();
+            // Don't select yet and don't preventDefault: the same press may start a scroll of the
+            // drivers list. Selection happens on pointerup, only if the pointer didn't move.
+            if let Some(pe) = e.dyn_ref::<web_sys::MouseEvent>() {
+                CARD_PRESS.with(|c| *c.borrow_mut() = Some((a.clone(), pe.client_x(), pe.client_y())));
+            }
+            return;
         }
         if !a.starts_with("card:") && e.type_() == "pointerdown" {
             return;
@@ -534,6 +561,22 @@ fn wire_events(shell: &S) -> Result<(), JsValue> {
     d.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
     d.add_event_listener_with_callback("pointerdown", click.as_ref().unchecked_ref())?;
     click.forget();
+    // Card tap: open on release if the pointer stayed put (a drag/swipe scrolls the list instead).
+    let s = shell.clone();
+    let up = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |e: web_sys::MouseEvent| {
+        let Some((a, x, y)) = CARD_PRESS.with(|c| c.take()) else { return };
+        if e.type_() == "pointercancel" {
+            return;
+        }
+        let moved = ((e.client_x() - x).pow(2) + (e.client_y() - y).pow(2)) as f64;
+        if moved > 100.0 {
+            return;
+        }
+        act(&s, &a);
+    });
+    d.add_event_listener_with_callback("pointerup", up.as_ref().unchecked_ref())?;
+    d.add_event_listener_with_callback("pointercancel", up.as_ref().unchecked_ref())?;
+    up.forget();
     // Keyboard activation of cards (Enter/Space fire click on buttons): handle card clicks with detail==0.
     let s = shell.clone();
     let kb = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |e: web_sys::MouseEvent| {
