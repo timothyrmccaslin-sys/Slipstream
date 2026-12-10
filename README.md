@@ -1,4 +1,7 @@
-# F1Dash
+# Slipstream
+
+Slipstream is the rebrand of F1Dash. The site root (`web/` → `docs/`) is the landing page; the original JavaScript app lives in `web/classic/` (served at `/classic/`) while the Rust + WebAssembly rewrite is under way. Notes below describe the classic app.
+
 
 An unofficial, installable race-replay dashboard for Formula 1.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build web/data/weather.json: OpenF1 /v1/weather samples for a session,
+"""Build web/classic/data/weather.json: OpenF1 /v1/weather samples for a session,
 re-timed to milliseconds since the race pack's t0 so the replay clock can
 look them up directly.
 
@@ -9,7 +9,7 @@ Sample row: [tMs, rainfall(0/1), humidity %, wind_direction deg (from),
 
 Usage:
   python3 scripts/pack_weather.py --session-key 9558 \\
-      --pack web/data/silverstone_2024_race.json --out web/data/weather.json
+      --pack web/classic/data/silverstone_2024_race.json --out web/classic/data/weather.json
 """
 import argparse, json, urllib.request
 from datetime import datetime

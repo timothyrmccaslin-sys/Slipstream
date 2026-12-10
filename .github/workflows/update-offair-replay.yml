@@ -4,9 +4,8 @@
 # live session still locks that API, or when the manifest is already current.
 name: Update off-air replay
 on:
+  # Slipstream: manual runs only. The F1Dash repo keeps the schedule (cron "15,45 * * * *").
   workflow_dispatch:
-  schedule:
-    - cron: "15,45 * * * *"
 permissions:
   contents: write
 jobs:
@@ -25,7 +24,7 @@ jobs:
           code=$?
           set -e
           if [ "$code" -eq 0 ]; then
-            if git diff --quiet -- web/data/latest_session.json web/data/latest_*.json; then
+            if git diff --quiet -- web/classic/data/latest_session.json web/classic/data/latest_*.json; then
               echo "updated=0" >> "$GITHUB_OUTPUT"
             else
               echo "updated=1" >> "$GITHUB_OUTPUT"
@@ -41,15 +40,15 @@ jobs:
       - name: Mirror data into docs/ and commit
         if: steps.pack.outputs.updated == '1'
         run: |
-          mkdir -p docs/data
+          mkdir -p docs/classic/data
           # Copy only the off-air pack files; leave the rest of docs/ alone.
-          cp -a web/data/latest_session.json docs/data/
-          cp -a web/data/latest_*_*.json docs/data/ 2>/dev/null || true
+          cp -a web/classic/data/latest_session.json docs/classic/data/
+          cp -a web/classic/data/latest_*_*.json docs/classic/data/ 2>/dev/null || true
           # Drop stale previous-session packs from docs as well.
-          key=$(python3 -c "import json; print(json.load(open('web/data/latest_session.json'))['key'])")
-          find docs/data -name 'latest_*_*.json' ! -name "latest_${key}_*" -delete
-          git add web/data/latest_session.json web/data/latest_*.json docs/data/latest_session.json docs/data/latest_*.json
+          key=$(python3 -c "import json; print(json.load(open('web/classic/data/latest_session.json'))['key'])")
+          find docs/classic/data -name 'latest_*_*.json' ! -name "latest_${key}_*" -delete
+          git add web/classic/data/latest_session.json web/classic/data/latest_*.json docs/classic/data/latest_session.json docs/classic/data/latest_*.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Off-air replay: pack the latest finished session ($(python3 -c "import json; m=json.load(open('web/data/latest_session.json')); print(m.get('meeting'), m.get('session'), m.get('key'))"))"
+          git commit -m "Off-air replay: pack the latest finished session ($(python3 -c "import json; m=json.load(open('web/classic/data/latest_session.json')); print(m.get('meeting'), m.get('session'), m.get('key'))"))"
           git push

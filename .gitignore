@@ -5,9 +5,9 @@
 __pycache__/
 .DS_Store
 .idea
-web/wasm/*.d.ts
-web/wasm/package.json
-web/wasm/.gitignore
+web/classic/wasm/*.d.ts
+web/classic/wasm/package.json
+web/classic/wasm/.gitignore
 # keep the compiled wasm + glue in repo so GitHub Pages can serve it
 F1Dash-shots/
 

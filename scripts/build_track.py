@@ -5,15 +5,15 @@
       --date 2026-11-22 --circuit-key 152 --circuit "Las Vegas" --slug las_vegas \
       --lat 36.1147 --lon -115.173 [--span 0.03] [--tum-name X] [--gp-ways auto]
 
-Writes web/data/packs/<year>_r<NN>_<slug>_{race,meta,weather}.json, web/data/<slug>_scenery.json
+Writes web/classic/data/packs/<year>_r<NN>_<slug>_{race,meta,weather}.json, web/classic/data/<slug>_scenery.json
 (unless the circuit already has scenery), adds the circuit to circuits.json with MultiViewer
-corners, and adds/replaces the playlist entry in web/data/packs/index.json. Does not commit.
+corners, and adds/replaces the playlist entry in web/classic/data/packs/index.json. Does not commit.
 """
 import argparse, json, math, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "web"
+WEB = ROOT / "web" / "classic"
 
 
 def run(cmd, log):
@@ -64,8 +64,8 @@ def main():
         run(["python3", "scripts/pack_session.py", "--session-key", str(a.session_key), "--tum-name", a.tum_name, "--out", str(pack)], log)
     run(["python3", "scripts/pack_drivers.py", "--session-key", str(a.session_key), "--pack", str(pack), "--out", str(meta)], log)
     # pack_drivers writes img/drivers/<n>.webp: keep the shipped current-season headshots instead
-    subprocess.run(["git", "checkout", "--", "web/img/drivers"], cwd=ROOT)
-    subprocess.run(["git", "clean", "-fq", "--", "web/img/drivers"], cwd=ROOT)
+    subprocess.run(["git", "checkout", "--", "web/classic/img/drivers"], cwd=ROOT)
+    subprocess.run(["git", "clean", "-fq", "--", "web/classic/img/drivers"], cwd=ROOT)
     m = json.loads(meta.read_text())
     reuse_current_photos(m)
     meta.write_text(json.dumps(m, separators=(",", ":")))

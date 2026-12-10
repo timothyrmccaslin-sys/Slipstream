@@ -3,7 +3,7 @@
 
 Reads a DriverList (from the relay /probe snapshot or a saved SignalR snapshot
 JSON) and saves each driver's official F1 portrait as
-web/img/drivers/live/<Reference>.webp, then writes web/data/live_photos.json
+web/classic/img/drivers/live/<Reference>.webp, then writes web/classic/data/live_photos.json
 keyed by both Reference (MAXVER01) and TLA (VER) so lookup still works when
 racing numbers change.
 
@@ -68,7 +68,7 @@ for n, d in dl.items():
     if not data:
         print("no photo", tla or ref)
         continue
-    dest = ROOT / "web/img/drivers/live" / f"{ref}.webp"
+    dest = ROOT / "web/classic/img/drivers/live" / f"{ref}.webp"
     size, nbytes = optimize(data, dest)
     path = f"img/drivers/live/{ref}.webp"
     out[ref] = path
@@ -77,9 +77,9 @@ for n, d in dl.items():
     print(tla or ref, size, nbytes)
 
 # keep previously packed drivers that are not in this snapshot
-live_dir = ROOT / "web/img/drivers/live"
+live_dir = ROOT / "web/classic/img/drivers/live"
 prev = {}
-prev_path = ROOT / "web/data/live_photos.json"
+prev_path = ROOT / "web/classic/data/live_photos.json"
 if prev_path.exists():
     try:
         prev = json.load(open(prev_path))
@@ -92,5 +92,5 @@ for p in live_dir.glob("*.webp"):
         if v == path and k not in out:
             out[k] = path
 
-json.dump(out, open(ROOT / "web/data/live_photos.json", "w"), indent=0, sort_keys=True)
-print("wrote", ROOT / "web/data/live_photos.json", len(out), "keys")
+json.dump(out, open(ROOT / "web/classic/data/live_photos.json", "w"), indent=0, sort_keys=True)
+print("wrote", ROOT / "web/classic/data/live_photos.json", len(out), "keys")

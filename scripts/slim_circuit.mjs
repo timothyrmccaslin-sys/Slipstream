@@ -1,14 +1,14 @@
 // Build a slim circuit entry for live mode from a replay pack, using the same WASM engine as the app
 // (so the outline, ribbon edges, bounds and reference lap are exactly what the replay draws).
-//   node scripts/slim_circuit.mjs <F1 circuit key> <pack.json> "<name>" <scenery url> [--merge web/data/circuits.json]
+//   node scripts/slim_circuit.mjs <F1 circuit key> <pack.json> "<name>" <scenery url> [--merge web/classic/data/circuits.json]
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const { default: init, Engine } = await import(path.join(root, "web/wasm/f1dash_core.js"));
-await init({ module_or_path: fs.readFileSync(path.join(root, "web/wasm/f1dash_core_bg.wasm")) });
+const { default: init, Engine } = await import(path.join(root, "web/classic/wasm/f1dash_core.js"));
+await init({ module_or_path: fs.readFileSync(path.join(root, "web/classic/wasm/f1dash_core_bg.wasm")) });
 const [key, packPath, name, scenery] = process.argv.slice(2);
-const out = path.join(root, "web/data/circuits.json");
+const out = path.join(root, "web/classic/data/circuits.json");
 const text = fs.readFileSync(packPath, "utf8");
 const e = new Engine();
 e.load_pack(text);

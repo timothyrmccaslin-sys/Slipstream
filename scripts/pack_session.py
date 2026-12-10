@@ -6,7 +6,7 @@ Aligns TUM racetrack-database geometry when a matching track file exists.
 
 Usage:
   python3 scripts/pack_session.py --session-key 9558 --tum-name Silverstone \\
-      --out web/data/silverstone_2024_race.json
+      --out web/classic/data/silverstone_2024_race.json
 """
 
 from __future__ import annotations

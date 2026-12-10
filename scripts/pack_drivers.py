@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Build web/data/drivers_meta.json: driver names, country codes, local
+"""Build web/classic/data/drivers_meta.json: driver names, country codes, local
 headshot paths, and per-driver lap times from the race pack.
 
 Source: OpenF1 /v1/drivers (CC BY-NC-SA 4.0). Official F1 headshots are
 downloaded from the F1 media CDN URL OpenF1 returns (the current image for
 that driver id — not a historic season path) and stored under
-web/img/drivers/ as optimized WebP. Images are © Formula 1, used here only
+web/classic/img/drivers/ as optimized WebP. Images are © Formula 1, used here only
 for this unofficial non-commercial fan project.
 
 Usage:
   python3 scripts/pack_drivers.py --session-key 9558 \\
-      --pack web/data/silverstone_2024_race.json \\
-      --out web/data/drivers_meta.json \\
-      --img-dir web/img/drivers
+      --pack web/classic/data/silverstone_2024_race.json \\
+      --out web/classic/data/drivers_meta.json \\
+      --img-dir web/classic/img/drivers
 """
 import argparse, io, json, re, urllib.request
 from pathlib import Path
@@ -59,7 +59,7 @@ def main():
     ap.add_argument("--session-key", type=int, required=True)
     ap.add_argument("--pack", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--img-dir", default="web/img/drivers")
+    ap.add_argument("--img-dir", default="web/classic/img/drivers")
     a = ap.parse_args()
     rows = fetch_json(f"https://api.openf1.org/v1/drivers?session_key={a.session_key}")
     pack = json.load(open(a.pack))
@@ -87,7 +87,7 @@ def main():
                 if nbytes < 8000:
                     dest.unlink(missing_ok=True)
                     raise RuntimeError(f"optimized image too small ({nbytes} bytes)")
-                rec["photo"] = (img_dir.relative_to("web") if img_dir.parts[:1] == ("web",) else img_dir).as_posix() + f"/{n}.webp"
+                rec["photo"] = (img_dir.relative_to("web/classic") if img_dir.parts[:2] == ("web", "classic") else img_dir).as_posix() + f"/{n}.webp"
                 print(f"  {n} {rec['last']}: {size[0]}x{size[1]} {nbytes}B")
             except Exception as e:
                 print(f"  {n} {rec['last']}: FAILED {e}")

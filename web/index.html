@@ -1,270 +1,172 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#07080c" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="F1Dash" />
-  <meta name="description" content="Unofficial Formula 1 race replay dashboard. Not affiliated with Formula 1." />
-  <title>F1Dash</title>
-  <link rel="preload" as="image" type="image/webp" href="./img/logo.webp" fetchpriority="high" />
-  <link rel="preload" as="font" type="font/woff2" href="./fonts/SairaCondensed-700.woff2" crossorigin />
-  <link rel="preload" as="font" type="font/woff2" href="./fonts/SairaCondensed-800.woff2" crossorigin />
-  <link rel="preload" as="font" type="font/woff2" href="./fonts/Saira-800.woff2" crossorigin fetchpriority="low" />
-  <link rel="preload" as="fetch" href="./wasm/f1dash_core_bg.wasm" crossorigin />
-  <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" href="./icons/favicon.ico" sizes="any" />
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
-  <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png" />
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css" />
-  <link rel="stylesheet" href="./auth.css" />
-  <link rel="stylesheet" href="./chat.css" />
-  <link rel="stylesheet" href="./music.css" />
-  <link rel="stylesheet" href="./streamer.css" />
-  <link rel="stylesheet" href="./chat-drawer.css" />
-  <link rel="stylesheet" href="./game.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Slipstream: a fast, unofficial live F1 dashboard, rebuilt in Rust</title>
+  <meta name="description" content="Slipstream is an unofficial live Formula 1 race dashboard with live timing on track maps and a Twitch chat race game. Being rewritten in Rust for native apps and WebAssembly.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#090c12">
+  <link rel="icon" href="icons/favicon.ico" sizes="48x48">
+  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta property="og:title" content="Slipstream">
+  <meta property="og:description" content="Unofficial live F1 dashboard with live timing on track maps and a Twitch chat race game. Rebuilt in Rust.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://timothyrmccaslin-sys.github.io/Slipstream/img/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="fonts/Saira-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="landing.css">
+  <script type="speculationrules">
+  {
+    "tag": "slipstream-internal",
+    "prerender": [{
+      "where": { "and": [
+        { "href_matches": "/Slipstream/*" },
+        { "selector_matches": "a[data-prerender]" }
+      ]},
+      "eagerness": "moderate"
+    }],
+    "prefetch": [{
+      "where": { "and": [
+        { "href_matches": "/Slipstream/*" },
+        { "not": { "href_matches": "/Slipstream/auth" } },
+        { "not": { "href_matches": "/Slipstream/auth/*" } },
+        { "not": { "selector_matches": "[rel~=nofollow], [download], [target=_blank], .no-speculate" } }
+      ]},
+      "eagerness": "moderate"
+    }]
+  }
+  </script>
 </head>
 <body>
-  <div id="app">
-    <header class="top">
-      <button id="btn-tower" class="icon-btn" type="button" aria-label="Toggle standings" aria-expanded="false" aria-controls="tower" title="Standings">≡</button>
-      <div class="brand">
-        <div class="brand-lockup">
-          <picture>
-            <source type="image/webp" srcset="./img/logo.webp" />
-            <img class="brand-logo" src="./img/logo.png" alt="F1Dashboard" width="1484" height="96" fetchpriority="high" />
-          </picture>
-          <p id="session-title" class="sub">Loading session…</p>
-          <p id="live-note" class="sub live-note" hidden aria-live="polite"></p>
-        </div>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="progress" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="Slipstream home">
+      <img src="icons/favicon-64.png" alt="" width="32" height="32">
+      <span>Slipstream</span>
+    </a>
+    <nav aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#platforms">Platforms</a>
+      <a class="btn btn-small" href="classic/">Try the classic app</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="streaks" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
       </div>
-      <button id="live-btn" class="live-btn" type="button" aria-pressed="false" title="Live timing"><span class="lv-dot" aria-hidden="true"></span><span class="lv-txt">LIVE</span></button>
-      <button id="streamer-btn" class="streamer-btn" type="button" aria-pressed="false" aria-label="Streamer Mode" title="Streamer Mode" hidden><svg class="st-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M4.9 4.9a4.4 4.4 0 0 0 0 6.2M11.1 4.9a4.4 4.4 0 0 1 0 6.2M2.7 2.7a7.5 7.5 0 0 0 0 10.6M13.3 2.7a7.5 7.5 0 0 1 0 10.6"/></svg><span class="st-txt">Streamer</span></button>
-      <p id="streamer-status" class="visually-hidden" role="status" aria-live="polite"></p>
-      <div class="status-pill" id="status-pill" hidden>—</div>
-      <div class="top-actions">
-        <button id="refresh-btn" class="refresh-btn" data-streamer-hide type="button" title="Refresh" aria-label="Refresh app">
-          <svg class="refresh-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5"/>
-            <path d="M8 0.75v3.5L11 2.5"/>
-          </svg>
-          <span class="refresh-hint">Update available, tap to refresh</span>
-        </button>
-        <button id="playlist-btn" class="layers-btn playlist-btn" type="button" aria-haspopup="dialog" aria-controls="playlist" title="Race Playlist">
-          <span aria-hidden="true">▶︎</span><span class="layers-txt">Races</span>
-        </button>
-        <div class="layers" id="layers">
-          <button id="layers-btn" class="layers-btn" type="button" popovertarget="layers-menu" aria-haspopup="true" aria-expanded="false" aria-controls="layers-menu">
-            <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span>
-            <span class="layers-now" id="layers-now" hidden>
-              <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M5.2 2.1v8.15a2.15 2.15 0 1 0 1.4 2.03V6.05l6.2-1.55v5.85A2.15 2.15 0 1 0 14.2 12.4V2.85L5.2 5.05V2.1z"/></svg>
-              <span class="visually-hidden">Music is playing</span>
-            </span>
-            <span class="layers-caret" aria-hidden="true">▾</span>
-          </button>
-          <div id="layers-menu" class="layers-menu" popover="auto" role="group" aria-label="Data layers" hidden>
-            <button type="button" class="layer-row refresh-row" id="refresh-menu-btn">
-              <svg class="refresh-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5"/>
-                <path d="M8 0.75v3.5L11 2.5"/>
-              </svg>
-              <span class="lr-name">Refresh<small>Check for a new version</small></span>
-            </button>
-            <label class="layer-row" data-streamer-hide><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
-            <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
-            <label class="layer-row" data-streamer-hide><input type="checkbox" id="layer-chat" /><span class="lr-box"></span><span class="lr-name">Chat<small>Talk during the session</small></span></label>
-            <label class="layer-row"><input type="checkbox" id="layer-music-controls" /><span class="lr-box"></span><span class="lr-name">Music Controls<small>Player and playlist</small></span></label>
-            <div class="layer-row layer-viz-row">
-              <label class="layer-viz-tog">
-                <input type="checkbox" id="layer-visualizer" />
-                <span class="lr-box"></span>
-                <span class="lr-name">Visualizer<small>Waveform along the map</small></span>
-              </label>
-              <button type="button" class="viz-gear-btn" id="viz-settings-btn" popovertarget="viz-panel" aria-haspopup="dialog" aria-expanded="false" aria-controls="viz-panel" title="Visualizer settings" aria-label="Visualizer settings">
-                <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="8" cy="8" r="2.1"/>
-                  <path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/>
-                </svg>
-              </button>
-            </div>
-            <label class="layer-row"><input type="checkbox" id="layer-turns" checked /><span class="lr-box"></span><span class="lr-name">Turn numbers<small>Corner marks on the map</small></span></label>
-            <div class="layer-quality-row" role="radiogroup" aria-labelledby="quality-label">
-              <span class="lr-name" id="quality-label">Map quality<small>Auto adapts to your device</small></span>
-              <span class="quality-seg">
-                <button type="button" role="radio" aria-checked="true" data-q="auto">Auto</button>
-                <button type="button" role="radio" aria-checked="false" data-q="high">High</button>
-                <button type="button" role="radio" aria-checked="false" data-q="max">Max</button>
-              </span>
-            </div>
+      <picture class="hero-logo">
+        <source type="image/webp" srcset="img/wordmark-1x.webp 940w, img/wordmark-2x.webp 1876w" sizes="(min-width: 60rem) 52rem, 92vw">
+        <img src="img/wordmark-1x.png" srcset="img/wordmark-1x.png 940w, img/wordmark-2x.png 1876w" sizes="(min-width: 60rem) 52rem, 92vw"
+             width="940" height="158" alt="Slipstream" fetchpriority="high" decoding="async">
+      </picture>
+      <h1 id="hero-title">Race data at full speed.</h1>
+      <p class="lede">An unofficial live Formula&nbsp;1 dashboard: live timing on track maps, and a Twitch chat race game your viewers can join. Now being rebuilt in Rust, for native apps and the web.</p>
+      <p class="cta-row">
+        <a class="btn" href="classic/">Try the current version <span aria-hidden="true">→</span></a>
+        <a class="btn btn-ghost" href="#platforms">What’s coming</a>
+      </p>
+    </section>
+
+    <section id="features" class="section" aria-labelledby="features-title">
+      <p class="eyebrow">What it does today</p>
+      <h2 id="features-title">Built for race day.</h2>
+      <div class="features">
+        <div class="cell"><article class="card">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          <div>
+            <h3>Live timing on the track</h3>
+            <p>Cars move around the circuit map in real time, with a timing tower for gaps, intervals and tyres. Live data comes from the public OpenF1 feed.</p>
           </div>
-          <dialog id="viz-panel" class="viz-panel" popover="auto" aria-labelledby="viz-panel-title" hidden>
-            <header class="viz-panel-head">
-              <h2 id="viz-panel-title">Visualizer</h2>
-              <button type="button" class="viz-panel-close" id="viz-panel-close" popovertarget="viz-panel" popovertargetaction="hide" aria-label="Close">×</button>
-            </header>
-            <div id="viz-panel-body" class="viz-panel-body"></div>
-          </dialog>
-        </div>
-      </div>
-    </header>
-
-    <aside id="tower" class="tower">
-      <div class="tower-head">
-        <div class="th-labels">
-          <span class="th-title">Drivers</span>
-          <span class="th-hint">Interval · to leader</span>
-        </div>
-        <div id="flag-card" class="flag-card" hidden data-kind="" role="status" aria-live="polite" aria-atomic="true">
-          <div class="flag-banner">
-            <span class="flag-fia" hidden>FIA</span>
-            <span class="flag-title"></span>
+        </article></div>
+        <div class="cell"><article class="card">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15c0-5 4-8 8-8s8 3 8 6-3 4-6 4H9c-2 0-5-1-5-2z"/><path d="M8 11l2 2 2-3 3 3"/></svg>
+          <div>
+            <h3>Track maps for 64 circuits</h3>
+            <p>Dozens of circuits, past and present, drawn as clean maps. Twenty-six come with race data, and the rest are map-only for now.</p>
           </div>
-          <div class="flag-body">
-            <div class="flag-sub"></div>
-            <div class="flag-meta">
-              <span class="flag-detail"></span>
-              <span class="flag-lap"></span>
-            </div>
+        </article></div>
+        <div class="cell"><article class="card">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>
+          <div>
+            <h3>A race your chat can join</h3>
+            <p>Viewers type <code>!join</code> in Twitch chat and race as simulated cars. Qualifying heats, changing weather, tyre wear and pit stops decide the result.</p>
           </div>
-        </div>
+        </article></div>
       </div>
-      <ol id="standings" class="standings"></ol>
-    </aside>
+    </section>
 
-    <main class="stage">
-      <canvas id="map-gl" class="map-stack" hidden aria-hidden="true"></canvas>
-      <canvas id="map"></canvas>
-      <div id="turn-labels" class="turn-labels" hidden aria-hidden="true"></div>
-      <canvas id="map-cars" class="map-stack" hidden aria-hidden="true"></canvas>
-      <canvas id="map-labels" class="map-stack" hidden aria-hidden="true"></canvas>
-      <div class="map-overlay">
-        <div class="view-toggle" role="tablist">
-          <button id="view-track" type="button" class="on" role="tab" aria-selected="true">Track</button>
-          <button id="view-circle" type="button" role="tab" aria-selected="false" title="Circle of Doom">Circle</button>
+    <section id="platforms" class="section" aria-labelledby="platforms-title">
+      <p class="eyebrow">What’s next</p>
+      <h2 id="platforms-title">One Rust core. Every screen.</h2>
+      <p class="section-lede">Slipstream is being rewritten from the ground up in Rust. The same code is compiled as a native app for each platform, and to WebAssembly for the browser.</p>
+      <div class="platforms">
+        <div class="core" role="group" aria-label="Shared Rust core">
+          <span class="chip chip-core">Rust core</span>
+          <p>Timing, track maps and the race simulation, written once.</p>
         </div>
-        <div class="toggles">
-          <label title="Tilted 3D map view"><input type="checkbox" id="tog-3d" checked /> 3D</label>
-        </div>
-        <div id="pit-legend" class="pit-legend hidden">
-          <span class="swatch green"></span> Pit now
-          <span class="swatch vsc"></span> VSC
-          <span class="swatch sc"></span> Safety car
-        </div>
-        <div id="perf" class="perf" hidden aria-live="off"><span class="pf-fps">--</span><span class="pf-unit">FPS</span><span class="pf-ms">-- ms</span></div>
+        <ul class="targets">
+          <li class="platform">
+            <h3>Web</h3>
+            <p>Compiled to WebAssembly, so it runs in the browser with no install.</p>
+            <span class="status status-dev">In development</span>
+          </li>
+          <li class="platform">
+            <h3>iPhone &amp; iPad</h3>
+            <p>A native app built from the same core.</p>
+            <span class="status">Coming soon</span>
+          </li>
+          <li class="platform">
+            <h3>Android</h3>
+            <p>A native app built from the same core.</p>
+            <span class="status">Coming soon</span>
+          </li>
+          <li class="platform">
+            <h3>Desktop</h3>
+            <p>Native apps for the major desktop platforms.</p>
+            <span class="status">Coming soon</span>
+          </li>
+        </ul>
       </div>
-      <section id="doppler" class="doppler" hidden aria-label="Doppler weather radar">
-        <canvas id="dop-canvas"></canvas>
-        <h2 class="dop-title">Doppler Weather Radar</h2>
-        <div class="dop-box dop-moist"><span class="dop-lbl">Moisture:</span><span class="dop-val" id="dop-moist">--</span></div>
-        <div class="dop-box dop-rain"><span class="dop-lbl" id="dop-rain-lbl">Rain incoming:</span><span class="dop-val" id="dop-rain">--</span><span class="dop-sub" id="dop-rain-sub">laps</span></div>
-        <div class="dop-legend"><span>Light</span><i></i><span>Heavy</span></div>
-        <span class="dop-note" id="dop-note">Stylized from track weather</span>
-      </section>
-      <div id="rc-toast" class="rc-toast" hidden role="status" aria-live="polite"><span class="rc-lap"></span><span class="rc-msg"></span></div>
-      <canvas id="music-viz" class="music-viz" hidden aria-hidden="true"></canvas>
-      <section id="music" class="music" hidden aria-label="Music player"></section>
-      <aside id="spot" class="spot" aria-hidden="true" aria-label="Selected driver"></aside>
-    </main>
+    </section>
 
-    <footer class="transport">
-      <button id="q-back" class="qbtn" type="button" aria-label="Back: restart, or previous race" title="Back"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
-      <button id="btn-play" class="play" type="button" aria-label="Play">▶</button>
-      <button id="q-skip" class="qbtn" type="button" aria-label="Skip to next race" title="Skip"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
-      <button id="q-loop" class="qbtn q-loop" type="button" aria-label="Loop: off" title="Loop: off" data-loop="off"><svg class="q-loop-ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg><span class="q-loop-one" aria-hidden="true">1</span></button>
-      <span id="q-now" class="q-now" hidden></span>
-      <div class="scrub-wrap">
-        <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Race time" />
-        <output id="scrub-lap" class="scrub-lap" for="scrub" hidden></output>
-      </div>
-      <span id="clock" class="clock">00:00</span>
-      <label class="lap-jump">
-        Lap
-        <input id="lap" type="number" min="1" max="1" value="1" aria-label="Jump to lap" />
-      </label>
-      <div class="speeds" id="speeds"></div>
-      <span id="tm-note" class="tm-note"></span>
-    </footer>
+    <section class="section cta" aria-labelledby="cta-title">
+      <h2 id="cta-title">Want to see it running?</h2>
+      <p class="section-lede">The classic app is the current web version. It works in any modern browser and can be added to your home screen.</p>
+      <p class="cta-row"><a class="btn" href="classic/">Try the current version <span aria-hidden="true">→</span></a></p>
+    </section>
+  </main>
 
+  <footer class="site-footer">
+    <p><strong>Slipstream</strong> is an unofficial fan project. It is not affiliated with, endorsed by, or associated with Formula&nbsp;1, the FIA, or any team or driver. F1, FORMULA ONE and related marks belong to their respective owners.</p>
+    <p>Live data from <a href="https://openf1.org/" rel="noopener">OpenF1</a>. Set in <a href="https://fonts.google.com/specimen/Saira" rel="noopener">Saira</a> (SIL OFL 1.1). Source on <a href="https://github.com/timothyrmccaslin-sys/Slipstream" rel="noopener">GitHub</a>.</p>
+  </footer>
 
-    <aside id="chat" class="chat" data-streamer-hide hidden role="complementary" aria-labelledby="chat-title">
-      <header class="chat-head">
-        <h2 id="chat-title">Chat</h2>
-        <span id="chat-online" class="chat-online"></span>
-        <button type="button" class="chat-close" id="chat-close" aria-label="Close chat">×</button>
-      </header>
-      <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Chat messages"></div>
-      <button type="button" id="chat-jump" class="chat-jump" hidden>New messages</button>
-      <p id="chat-status" class="chat-status" role="status" hidden></p>
-      <form id="chat-form" class="chat-form" hidden>
-        <label for="chat-input" class="visually-hidden">Message</label>
-        <input id="chat-input" type="text" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Message the grid…" />
-        <button type="submit" id="chat-send" class="chat-send">Send</button>
-      </form>
-      <div class="chat-signin-wrap">
-        <button type="button" id="chat-signin" class="chat-signin">Sign in to chat</button>
-      </div>
-    </aside>
-    <p class="credit-short">Unofficial fan project, not affiliated with Formula 1. Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0). Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).</p>
-    <p class="disclaimer">
-      Unofficial fan project, not affiliated with Formula 1.
-      Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0). Standings: <a href="https://jolpi.ca" target="_blank" rel="noopener">Jolpica</a>.
-      Track widths: <a href="https://github.com/TUMFTM/racetrack-database" target="_blank" rel="noopener">TUMFTM</a> (LGPL-3.0).
-      Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).
-      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Live mode: unofficial use of F1's live timing feed via a personal relay; circuit outlines for non-replay tracks from <a href="https://api.multiviewer.app" target="_blank" rel="noopener">MultiViewer</a>. Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Saira and Saira Condensed (OFL). Music: streamed from <a href="https://audius.co" target="_blank" rel="noopener">Audius</a>; each track links to its artist. <a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>.
-    </p>
-  </div>
-  <template id="helmet-tpl">
-    <svg class="spot-helmet" viewBox="0 0 240 180" role="img" aria-label="Racing helmet">
-      <ellipse class="h-shadow" cx="122" cy="168" rx="92" ry="7"/>
-      <path class="h-shell" d="M26 118C20 66 58 24 118 22c58-2 96 32 102 76l2 26c0 12-8 18-18 18h-44c-10 0-14 8-26 12H72c-28 0-44-14-46-36z"/>
-      <path class="h-stripe" d="M40 88C58 48 100 32 146 36v14c-42-2-76 12-94 48z"/>
-      <path class="h-visor" d="M148 58c38-4 66 12 73 38v16c-26-4-54-6-79-4-6-18-4-42 6-50z"/>
-      <path class="h-shine" d="M156 68c22-2 40 6 50 18"/>
-      <path class="h-vent" d="M150 126h30M150 132h26"/>
-      <text class="h-letters" x="88" y="132" text-anchor="middle"></text>
-    </svg>
-  </template>
-  <script type="module" src="./app.js"></script>
-  <script type="module" src="./auth.js"></script>
-  <script type="module" src="./chat.js"></script>
-  <script type="module" src="./streamer.js"></script>
-  <script type="module" src="./game.js"></script>
-  <script type="module" src="./chat-drawer.js"></script>
-  <dialog id="playlist" class="playlist" aria-labelledby="playlist-title" closedby="any">
-    <header class="pl-head">
-      <h2 id="playlist-title">Race Playlist</h2>
-      <form method="dialog"><button class="pl-close" aria-label="Close">×</button></form>
-    </header>
-    <div class="pl-tabs" role="tablist" aria-label="Library">
-      <button type="button" role="tab" id="tab-races" aria-controls="panel-races" aria-selected="true" tabindex="0">Races</button>
-      <button type="button" role="tab" id="tab-tracks" aria-controls="panel-tracks" aria-selected="false" tabindex="-1">Tracks</button>
-    </div>
-    <div role="tabpanel" id="panel-races" class="pl-panel" aria-labelledby="tab-races">
-      <section class="pq" aria-labelledby="pq-title">
-        <div class="pq-head">
-          <h3 id="pq-title">Up next <span id="pq-count" class="pq-count"></span></h3>
-          <button type="button" id="pq-clear" class="pq-clear">Clear</button>
-        </div>
-        <p id="pq-empty" class="pq-empty">Tap a race below to add it to the queue.</p>
-        <ol id="pq-list" class="pq-list" aria-label="Queue"></ol>
-      </section>
-      <h3 class="pl-lib">All races</h3>
-      <ul id="playlist-list" class="pl-list"></ul>
-    </div>
-    <div role="tabpanel" id="panel-tracks" class="pl-panel" aria-labelledby="tab-tracks" hidden>
-      <div class="tk-search">
-        <label for="tk-q" class="visually-hidden">Search circuits</label>
-        <input type="search" id="tk-q" placeholder="Search circuit, country or year" autocomplete="off" enterkeyhint="search" spellcheck="false" />
-        <span id="tk-count" class="tk-count" aria-live="polite"></span>
-      </div>
-      <ul id="tracks-list" class="pl-list tk-list" aria-label="Circuits, most recent first"></ul>
-      <p id="tk-empty" class="pq-empty" hidden>No circuit matches.</p>
-    </div>
-    <p id="pq-status" class="pq-sr" role="status" aria-live="polite"></p>
-  </dialog>
+  <script>
+    // Speculative loading fallback for browsers without Speculation Rules (Safari, Firefox):
+    // prefetch an internal link once, when it is hovered, focused or touched.
+    if (!(HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules"))) {
+      const seen = new Set();
+      const warm = (e) => {
+        const a = e.target.closest && e.target.closest("a[href]");
+        if (!a || a.origin !== location.origin || !a.pathname.startsWith("/Slipstream/") ||
+            a.matches("[download],[target=_blank],.no-speculate,[rel~=nofollow]") ||
+            a.hash && a.pathname === location.pathname || seen.has(a.href)) return;
+        seen.add(a.href);
+        document.head.append(Object.assign(document.createElement("link"), { rel: "prefetch", href: a.href }));
+      };
+      for (const t of ["pointerover", "focusin", "touchstart"]) addEventListener(t, warm, { capture: true, passive: true });
+    }
+    // Visitors who had the old F1Dash-era app installed here: nudge the retiring root service worker to update.
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistration("./").then((r) => r && r.update()).catch(() => {});
+    }
+  </script>
 </body>
 </html>

@@ -4,8 +4,8 @@
 Outline source, best first:
   * MultiViewer (--mv-key): the F1 timing frame, so MultiViewer turn numbers line up exactly.
   * OSM raceway (--osm-km): the closed loop of raceway ways whose length is closest to the GP lap.
-Writes web/data/tracks/<slug>_track.json (a replay pack with no cars), web/data/<slug>_scenery.json
-(pack_scenery aligned to that outline) and one entry in web/data/tracks/index.json.
+Writes web/classic/data/tracks/<slug>_track.json (a replay pack with no cars), web/classic/data/<slug>_scenery.json
+(pack_scenery aligned to that outline) and one entry in web/classic/data/tracks/index.json.
 
   python3 scripts/build_trackmap.py --circuit portimao --mv-key 147 --mv-year 2021 --relief 6
 (name, place, years, Grand Prix and lat/lon come from scripts/f1_circuits.json via the Jolpica circuitId)
@@ -14,7 +14,7 @@ import argparse, json, math, os, re, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "web"
+WEB = ROOT / "web" / "classic"
 sys.path.insert(0, str(ROOT / "scripts"))
 import pack_scenery as PS  # noqa: E402
 import tracks_index as TI  # noqa: E402

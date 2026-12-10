@@ -1,4 +1,4 @@
-// Bake MultiViewer corner marks into web/data/circuits.json.
+// Bake MultiViewer corner marks into web/classic/data/circuits.json.
 // Coordinates are divided by 10 so they share the packed-outline metre frame.
 //   node scripts/bake_corners.mjs
 //   node scripts/bake_corners.mjs --from 70=/tmp/mv70.json,2=/tmp/mv2.json
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { cornersFromMv } from "../web/turns.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const out = path.join(root, "web/data/circuits.json");
+const out = path.join(root, "web/classic/data/circuits.json");
 const reg = JSON.parse(fs.readFileSync(out, "utf8"));
 
 const fromArg = process.argv.find((a) => a.startsWith("--from="))?.slice(7) || "";

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""web/data/tracks/index.json: the Tracks browser manifest (every circuit, map only; never the Race Playlist).
+"""web/classic/data/tracks/index.json: the Tracks browser manifest (every circuit, map only; never the Race Playlist).
 
 Two kinds of entry:
-  * "race": a circuit in web/data/circuits.json (it also has races in the Race Playlist); the app builds
+  * "race": a circuit in web/classic/data/circuits.json (it also has races in the Race Playlist); the app builds
     its map from circuits.json, so the entry only names the circuitKey.
-  * "map":  a circuit with no OpenF1 race data, built by build_trackmap.py into web/data/tracks/<slug>_track.json.
+  * "map":  a circuit with no OpenF1 race data, built by build_trackmap.py into web/classic/data/tracks/<slug>_track.json.
 Years and Grand Prix names come from scripts/f1_circuits.json (Jolpica / Ergast schedules, 1950-2026).
 
   python3 scripts/tracks_index.py        # (re)seed the race-circuit entries, keep the map entries
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "web"
+WEB = ROOT / "web" / "classic"
 IDX = WEB / "data/tracks/index.json"
 F1 = json.loads((ROOT / "scripts/f1_circuits.json").read_text())["circuits"]
 

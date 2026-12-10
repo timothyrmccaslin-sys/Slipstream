@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Thin a very large scenery file (long public-road circuits such as Pescara): keep buildings within --bld m of the
 lap and minor roads within --road m; major roads (k>=3: tertiary and up), terrain, water, woods and grass are kept.
-  python3 scripts/thin_scenery.py web/data/pescara_scenery.json web/data/tracks/pescara_track.json --bld 250"""
+  python3 scripts/thin_scenery.py web/classic/data/pescara_scenery.json web/classic/data/tracks/pescara_track.json --bld 250"""
 import argparse, json
 import numpy as np
 from scipy.spatial import cKDTree

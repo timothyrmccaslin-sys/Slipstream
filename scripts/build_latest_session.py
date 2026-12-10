@@ -2,24 +2,24 @@
 """Build the off-air replay: the most recent finished session, packed for F1Dash.
 
 When Live is selected and no session is running, the app loops this replay and says
-what it is (web/data/latest_session.json) and when the next session starts.
+what it is (web/classic/data/latest_session.json) and when the next session starts.
 
 The session is the latest one that has actually finished:
   1. the live relay's current session if its status is Finished / Finalised / Ends
   2. otherwise the newest OpenF1 session whose date_end has passed (short grace)
 
 Pipeline (all OpenF1 public REST history, CC BY-NC-SA 4.0, no credentials):
-  pack_session.py   -> web/data/latest_<key>_pack.json   (positions, laps, race control, ...)
-  pack_weather.py   -> web/data/latest_<key>_weather.json
-  driver names + laps -> web/data/latest_<key>_meta.json (photos come from live_photos.json)
-  manifest          -> web/data/latest_session.json
+  pack_session.py   -> web/classic/data/latest_<key>_pack.json   (positions, laps, race control, ...)
+  pack_weather.py   -> web/classic/data/latest_<key>_weather.json
+  driver names + laps -> web/classic/data/latest_<key>_meta.json (photos come from live_photos.json)
+  manifest          -> web/classic/data/latest_session.json
 
 Usage (after a session ends and OpenF1 has published its data, often a few minutes):
   python3 scripts/build_latest_session.py            # newest finished session
   python3 scripts/build_latest_session.py --session-key 11432
   python3 scripts/build_latest_session.py --force    # rebuild even if the manifest already points at it
-Then mirror web/ to docs/ (scripts/build.sh does it, or copy web/data), bump the cache name in
-web/sw.js, commit and push.
+Then mirror web/classic/ to docs/ (scripts/build.sh does it, or copy web/classic/data), bump the cache name in
+web/classic/sw.js, commit and push.
 
 Exit codes: 0 packed (or already up to date), 2 OpenF1 locked / nothing to pack, 1 error.
 """
@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "web" / "data"
+DATA = ROOT / "web" / "classic" / "data"
 UA = "F1Dash/0.1 (unofficial fan project; +https://github.com/timothyrmccaslin-sys/F1Dash)"
 RELAY = "https://f1dash-live.timothymccaslin.workers.dev/status"
 TUM = {70: "YasMarina", 2: "Silverstone"}  # circuit key -> vendor-tum track name

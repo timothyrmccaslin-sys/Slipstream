@@ -10,8 +10,8 @@ The OSM raceway geometry is aligned onto the OpenF1 reference outline with
 ICP (rotation, translation, mirror, scale), so every layer lines up with
 where the cars are drawn.
 
-  python3 scripts/pack_scenery.py --pack web/data/silverstone_2024_race.json \
-      --bbox 52.050,-1.045,52.092,-0.985 --out web/data/silverstone_scenery.json
+  python3 scripts/pack_scenery.py --pack web/classic/data/silverstone_2024_race.json \
+      --bbox 52.050,-1.045,52.092,-0.985 --out web/classic/data/silverstone_scenery.json
 """
 import argparse, os, io, json, math, time, urllib.parse, urllib.request
 from pathlib import Path

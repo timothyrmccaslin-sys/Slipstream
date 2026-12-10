@@ -12,9 +12,9 @@ from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ap = argparse.ArgumentParser()
-ap.add_argument("--pack", default="web/data/silverstone_2024_race.json")
-ap.add_argument("--weather", default="web/data/weather.json")
-ap.add_argument("--meta", default="web/data/drivers_meta.json")
+ap.add_argument("--pack", default="web/classic/data/silverstone_2024_race.json")
+ap.add_argument("--weather", default="web/classic/data/weather.json")
+ap.add_argument("--meta", default="web/classic/data/drivers_meta.json")
 ap.add_argument("--name", default="silverstone-2024")
 ap.add_argument("--meeting", default="British Grand Prix")
 ap.add_argument("--official", default="FORMULA 1 QATAR AIRWAYS BRITISH GRAND PRIX 2024")
