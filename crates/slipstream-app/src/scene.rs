@@ -50,14 +50,40 @@ pub fn draw_track(p: &mut dyn Painter, t: &Track, half_w: f64, fit: &Fit) {
     p.stroke_poly(&[(sx - nx * l, sy - ny * l), (sx + nx * l, sy + ny * l)], false, WHITE, 3.0);
 }
 
+/// Area of the map canvas covered by overlays, in CSS pixels: open drawers on the sides, the header on top,
+/// the lobby/results panel at the bottom. The track is fitted into what is left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Insets {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
 /// The race view's map: track plus cars.
 pub fn draw_race(p: &mut dyn Painter, app: &App) {
+    draw_race_in(p, app, Insets::default());
+}
+
+pub fn draw_race_in(p: &mut dyn Painter, app: &App, ins: Insets) {
     let (w, h) = p.size();
     p.clear(BG);
     let Some(geom) = app.track_geom() else { return };
     let t = &geom.track;
-    let pad = (w.min(h) * 0.08).clamp(16.0, 60.0);
-    let fit = Fit::new(t.bounds, 0.0, 0.0, w, h, pad);
+    let (mut l, mut r, mut top, mut b) = (ins.left, ins.right, ins.top, ins.bottom);
+    // never squeeze the track below ~40% of the canvas on either axis
+    if w - l - r < w * 0.4 {
+        let k = (w * 0.6) / (l + r).max(1.0);
+        l *= k;
+        r *= k;
+    }
+    if h - top - b < h * 0.4 {
+        let k = (h * 0.6) / (top + b).max(1.0);
+        top *= k;
+        b *= k;
+    }
+    let pad = ((w - l - r).min(h - top - b) * 0.07).clamp(14.0, 56.0);
+    let fit = Fit::new(t.bounds, l, top, w - l - r, h - top - b, pad);
     draw_track(p, t, geom.half_w, &fit);
     let r = (w.min(h) / 70.0).clamp(5.0, 10.0);
     match &app.game.sim {

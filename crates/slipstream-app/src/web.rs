@@ -205,6 +205,7 @@ async fn boot() -> Result<(), JsValue> {
         let url = format!("{}{}", loc.pathname()?, loc.search()?);
         let _ = win().history()?.replace_state_with_url(&JsValue::NULL, "", Some(&url));
     }
+    app.boot_drawers(&store, win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0), win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(0.0));
     let shell: S = Rc::new(RefCell::new(Shell {
         app,
         store,
@@ -227,12 +228,33 @@ async fn boot() -> Result<(), JsValue> {
     Ok(())
 }
 
+fn set_drawer(drawer: &str, tab: &str, body: &str, open: bool) {
+    let flag = if open { "true" } else { "false" };
+    if let Some(d) = by_id(drawer) {
+        if d.get_attribute("data-open").as_deref() != Some(flag) {
+            let _ = d.set_attribute("data-open", flag);
+        }
+    }
+    if let Some(t) = by_id(tab) {
+        let _ = t.set_attribute("aria-expanded", flag);
+    }
+    // closed drawer content is not reachable by keyboard or screen readers
+    if let Some(b) = by_id(body) {
+        let _ = b.toggle_attribute_with_force("inert", !open);
+    }
+}
+
 fn set_html(sh: &mut Shell, id: &'static str, html: String) {
     if sh.html.get(id) == Some(&html) {
         return;
     }
     if let Some(el) = by_id(id) {
+        // keep the scroll position of lists that scroll on their own (drivers drawer)
+        let keep = (id == "tower").then(|| el.scroll_top());
         el.set_inner_html(&html);
+        if let Some(t) = keep {
+            el.set_scroll_top(t);
+        }
     }
     sh.html.insert(id, html);
 }
@@ -330,13 +352,10 @@ fn update_dom(sh: &mut Shell) {
         b.set_text_content(Some(&badge));
         let _ = b.toggle_attribute_with_force("hidden", badge.is_empty());
     }
-    let open = sh.app.unread.open;
-    if let Some(c) = by_id("chat") {
-        let _ = c.set_attribute("data-open", if open { "true" } else { "false" });
-    }
-    if let Some(t) = by_id("chat-toggle") {
-        let _ = t.set_attribute("aria-expanded", if open { "true" } else { "false" });
-    }
+    set_drawer("chat", "chat-toggle", "chat-body", sh.app.unread.open);
+    set_drawer("drivers", "drivers-toggle", "drivers-body", sh.app.drivers_open);
+    // the drivers drawer only makes sense on the race view
+    show("drivers", v == View::Race);
     let st = sh.app.chat_status.clone();
     if let Some(s) = by_id("chat-status") {
         if s.text_content().unwrap_or_default() != st {
@@ -394,6 +413,56 @@ fn run_requests(shell: &S) {
     }
 }
 
+fn rect(id: &str) -> Option<web_sys::DomRect> {
+    let el = by_id(id)?;
+    if el.has_attribute("hidden") {
+        return None;
+    }
+    Some(el.get_bounding_client_rect())
+}
+
+fn set_var(name: &str, px: f64) {
+    if let Some(h) = doc().document_element().and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+        let _ = h.style().set_property(name, &format!("{px:.1}px"));
+    }
+}
+
+/// Header height and how far the drawers (or their tab handles) reach in from each side, as CSS variables, so the
+/// HUD, command list, lobby panel and pages stay clear of them. Transitions move the overlays along with the drawers.
+fn layout_vars() {
+    let top = rect("top").map_or(0.0, |r| r.bottom());
+    set_var("--top-h", top);
+    let vw = win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let left = match (by_id("drivers"), rect("drivers-body")) {
+        (Some(d), Some(r)) if !d.has_attribute("hidden") => {
+            if d.get_attribute("data-open").as_deref() == Some("true") { r.width() } else { 0.0 }
+        }
+        _ => 0.0,
+    };
+    let tab = rect("chat-toggle").map_or(41.6, |r| r.width());
+    let dtab = rect("drivers-toggle").filter(|_| !by_id("drivers").is_some_and(|d| d.has_attribute("hidden"))).map_or(0.0, |r| r.width());
+    let right = match (by_id("chat"), rect("chat-body")) {
+        (Some(c), Some(r)) => {
+            if c.get_attribute("data-open").as_deref() == Some("true") { r.width() } else { 0.0 }
+        }
+        _ => 0.0,
+    };
+    let _ = vw;
+    set_var("--left-inset", left + dtab);
+    set_var("--right-inset", right + tab);
+}
+
+/// What covers the map canvas, for fitting the track into the visible area.
+fn map_insets(app: &App) -> scene::Insets {
+    let top = rect("top").map_or(0.0, |r| r.bottom());
+    let tab_r = rect("chat-toggle").map_or(41.6, |r| r.width());
+    let tab_l = rect("drivers-toggle").map_or(41.6, |r| r.width());
+    let left = tab_l + if app.drivers_open { rect("drivers-body").map_or(0.0, |r| r.width()) } else { 0.0 };
+    let right = tab_r + if app.unread.open { rect("chat-body").map_or(0.0, |r| r.width()) } else { 0.0 };
+    let bottom = rect("panel").map_or(0.0, |r| r.height() + 12.0);
+    scene::Insets { left, top, right, bottom }
+}
+
 fn frame(shell: &S, t: f64) {
     {
         let mut sh = shell.borrow_mut();
@@ -401,13 +470,14 @@ fn frame(shell: &S, t: f64) {
         if sh.app.view == View::Race {
             if let Some(c) = by_id("map").and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()) {
                 if let Some(mut p) = CanvasPainter::for_canvas(&c, None) {
-                    scene::draw_race(&mut p, &sh.app);
+                    scene::draw_race_in(&mut p, &sh.app, map_insets(&sh.app));
                 }
             }
         }
         if t - sh.last_dom > 150.0 {
             sh.last_dom = t;
             update_dom(&mut sh);
+            layout_vars();
         }
     }
     run_requests(shell);

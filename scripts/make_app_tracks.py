@@ -31,6 +31,6 @@ for t in idx:
     lap = t.get("lapM") or g.get("len") or length(o)
     out.append({"id": t["id"], "name": t["name"], "place": t.get("place", ""), "country": t.get("country", ""),
                 "lap_m": round(lap, 1), "half_w": half, "outline": rnd(o2)})
-json.dump({"v": 1, "source": "Slipstream classic track data (public OpenF1 / MultiViewer outlines)", "tracks": out},
+json.dump({"v": 1, "source": "Slipstream track data (public OpenF1 / MultiViewer outlines)", "tracks": out},
           open(os.path.join(ROOT, "web", "app", "tracks.json"), "w"), separators=(",", ":"))
 print(len(out), "tracks", os.path.getsize(os.path.join(ROOT, "web", "app", "tracks.json")), "bytes")

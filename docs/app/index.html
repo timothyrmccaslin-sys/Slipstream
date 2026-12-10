@@ -25,7 +25,7 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="top">
+  <header id="top" class="top">
     <a class="brand" href="../" aria-label="Slipstream home">
       <img src="../img/wordmark-1x.webp" srcset="../img/wordmark-1x.webp 1x, ../img/wordmark-2x.webp 2x" alt="Slipstream" width="150" height="28">
     </a>
@@ -37,12 +37,9 @@
       <p id="boot" class="boot" role="status">Starting Slipstream…</p>
 
       <section id="view-race" class="race" aria-label="Race" hidden>
-        <div class="stage">
-          <canvas id="map" class="map" role="img" aria-label="Track map with the cars"></canvas>
-          <ul id="cmds" class="cmds" aria-label="Chat commands"></ul>
-          <div id="hud" class="hud" aria-live="off"></div>
-        </div>
-        <ol id="tower" class="tower" aria-label="Drivers"></ol>
+        <canvas id="map" class="map" role="img" aria-label="Track map with the cars"></canvas>
+        <ul id="cmds" class="cmds" aria-label="Chat commands"></ul>
+        <div id="hud" class="hud" aria-live="off"></div>
         <section id="panel" class="panel" aria-label="Race control" hidden></section>
       </section>
 
@@ -50,11 +47,21 @@
       <section id="view-car" class="page" aria-label="My car" hidden></section>
     </main>
 
-    <aside id="chat" class="chat" data-open="true" aria-label="Twitch chat">
-      <button id="chat-toggle" class="chat-toggle" type="button" data-act="chat:toggle" aria-controls="chat-body" aria-expanded="true">
+    <aside id="drivers" class="drawer drawer-left" data-open="false" aria-label="Drivers">
+      <div id="drivers-body" class="drawer-body">
+        <h2 class="drawer-title">Drivers</h2>
+        <ol id="tower" class="tower" aria-label="Drivers"></ol>
+      </div>
+      <button id="drivers-toggle" class="drawer-tab" type="button" data-act="drivers:toggle" aria-controls="drivers-body" aria-expanded="false">
+        <span>Drivers</span>
+      </button>
+    </aside>
+
+    <aside id="chat" class="drawer drawer-right chat" data-open="false" aria-label="Twitch chat">
+      <button id="chat-toggle" class="drawer-tab" type="button" data-act="chat:toggle" aria-controls="chat-body" aria-expanded="false">
         <span>Chat</span><span id="chat-badge" class="unread" hidden></span>
       </button>
-      <div id="chat-body" class="chat-body">
+      <div id="chat-body" class="drawer-body chat-body">
         <p id="chat-status" class="chat-status" role="status"></p>
         <ol id="chat-list" class="chat-list" aria-live="polite" aria-relevant="additions"></ol>
       </div>
@@ -65,6 +72,18 @@
     <div id="card-body"></div>
   </dialog>
 
-  <footer class="foot"><p>Slipstream is an unofficial fan project, not affiliated with Formula 1, the FIA or any team. <a href="../classic/">Classic app</a></p></footer>
+  <footer class="foot"><p>Slipstream is an unofficial fan project, not affiliated with Formula 1, the FIA or any team.</p></footer>
+  <script>
+    // Drawer defaults before the app loads (no flash): remembered choice, else open on wide landscape screens.
+    (() => {
+      const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+      const dflt = innerWidth >= 1000 && innerWidth > innerHeight;
+      const pick = (k) => { const v = get(k); return v === "1" ? true : v === "0" ? false : dflt; };
+      for (const [id, key] of [["drivers", "slipstream.drivers.open.v1"], ["chat", "slipstream.chat.open.v1"]]) {
+        const el = document.getElementById(id);
+        if (el) el.dataset.open = pick(key) ? "true" : "false";
+      }
+    })();
+  </script>
 </body>
 </html>

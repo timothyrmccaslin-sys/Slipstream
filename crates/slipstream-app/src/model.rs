@@ -12,6 +12,14 @@ use std::collections::{HashMap, VecDeque};
 pub const DEFAULT_API: &str = "https://slipstream-api.timothymccaslin.workers.dev";
 pub const SESSION_KEY: &str = "slipstream.session.v1";
 pub const CHAT_KEEP: usize = 150;
+pub const DRIVERS_KEY: &str = "slipstream.drivers.open.v1";
+pub const CHAT_KEY: &str = "slipstream.chat.open.v1";
+
+/// Drawer defaults when nothing is remembered: open on wide landscape screens (iPad landscape, desktop), closed on
+/// phones and portrait tablets. Mirrors the inline script in index.html.
+pub fn default_drawers_open(width: f64, height: f64) -> bool {
+    width >= 1000.0 && width > height
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -171,6 +179,10 @@ pub struct App {
     pending: Vec<Req>,
     /// Set when the view or the address should change (shell updates history).
     pub url_dirty: bool,
+    /// Left drawer (drivers / standings) open.
+    pub drivers_open: bool,
+    /// Narrow screens (phones, portrait tablets under 700 px): opening one drawer closes the other so they don't overlap.
+    pub narrow: bool,
 }
 
 impl App {
@@ -215,6 +227,8 @@ impl App {
             want_cars: vec![],
             pending: vec![Req::Health],
             url_dirty: false,
+            drivers_open: false,
+            narrow: false,
         };
         app.unread.set_open(true);
         app.pump_game();
@@ -274,6 +288,22 @@ impl App {
             }
         }
         consumed
+    }
+
+    /// Drawer states: remembered choices win, otherwise the screen-size default.
+    pub fn boot_drawers(&mut self, store: &dyn Storage, width: f64, height: f64) {
+        let d = default_drawers_open(width, height);
+        let pick = |k: &str| match store.get(k).as_deref() {
+            Some("1") => true,
+            Some("0") => false,
+            _ => d,
+        };
+        self.narrow = width < 700.0;
+        self.drivers_open = pick(DRIVERS_KEY);
+        self.unread.set_open(pick(CHAT_KEY));
+        if self.narrow && self.drivers_open && self.unread.open {
+            self.unread.set_open(false);
+        }
     }
 
     pub fn sign_out(&mut self, store: &dyn Storage) {
@@ -491,9 +521,22 @@ impl App {
             "heat:next" => g.next_from_heat_card(),
             "results:new" => g.new_lobby(),
             "results:skip" => g.skip_auto(),
+            "drivers:toggle" => {
+                self.drivers_open = !self.drivers_open;
+                store.set(DRIVERS_KEY, if self.drivers_open { "1" } else { "0" });
+                if self.drivers_open && self.narrow && self.unread.open {
+                    self.unread.set_open(false);
+                    store.set(CHAT_KEY, "0");
+                }
+            }
             "chat:toggle" => {
                 let o = !self.unread.open;
                 self.unread.set_open(o);
+                store.set(CHAT_KEY, if o { "1" } else { "0" });
+                if o && self.narrow && self.drivers_open {
+                    self.drivers_open = false;
+                    store.set(DRIVERS_KEY, "0");
+                }
             }
             "card:close" => self.selected = None,
             "car:save" => match self.car_draft.clone().validate() {

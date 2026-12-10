@@ -2,7 +2,7 @@
 
 Slipstream is the Twitch chat racing game: viewers type `!join` in THIR13N's chat and race; link a Twitch account to bring your own car; every saved race feeds a points leaderboard. It is being rebuilt from the ground up in Rust: WebAssembly for the web now, native apps later. No UI or web frameworks.
 
-- **App:** https://timothyrmccaslin-sys.github.io/Slipstream/app/ (landing page at the site root, the original JavaScript app at `/classic/`)
+- **App:** https://timothyrmccaslin-sys.github.io/Slipstream/app/ (landing page at the site root)
 - **API:** https://slipstream-api.timothymccaslin.workers.dev (see `crates/slipstream-worker/README.md`)
 
 ## Rust workspace
@@ -12,7 +12,7 @@ Slipstream is the Twitch chat racing game: viewers type `!join` in THIR13N's cha
 | `crates/slipstream-core` | Pure Rust, deterministic: race sim, lobby/qualifying/race/results flow, Auto mode, chat command parser, anonymous read-only Twitch IRC parser, liveries, scoring, API types. |
 | `crates/slipstream-app` | The app. Platform-agnostic state (`model`), HTML views (`view`), canvas scenes through a `Painter` trait (`scene`), platform traits (`platform`); `web.rs` is the only web-specific part (wasm-bindgen + web-sys: DOM, canvas 2D, WebSocket, fetch, localStorage). |
 | `crates/slipstream-worker` | Cloudflare Worker (`worker` crate, hand-rolled routing) + D1: Twitch sign-in, saved cars, results, leaderboard. |
-| `crates/f1dash-core` | The classic app's WebAssembly helper (unchanged). |
+| `crates/f1dash-core` | WebAssembly helper for the earlier JavaScript replay app (unchanged). |
 
 ```sh
 cargo test                       # all crates
@@ -21,7 +21,7 @@ cargo test                       # all crates
 
 Debug URL options for the app: `?simspeed=8` (faster races), `?laps=2`, `?api=<url>` (another API), `?channel=<login>`, `?view=leaderboard|car`.
 
-## Classic app (reference)
+## Earlier JavaScript app (reference)
 
 
 An unofficial, installable race-replay dashboard for Formula 1.
